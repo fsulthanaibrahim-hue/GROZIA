@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, Numeric, UniqueConstraint, Index
+from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, Numeric, UniqueConstraint, Index, func
 from sqlalchemy.orm import relationship
 from database import Base
 from datetime import datetime, timezone
@@ -47,7 +47,7 @@ class Customer(Base):
     name = Column(String, nullable=False)
     credit_limit = Column(Numeric(10, 2), default=0)
     phone = Column(String(15), nullable=True)
-    created_at = Column(DateTime(timezone=True), default=utcnow)
+    created_at = Column(DateTime(timezone=True), default=utcnow, server_default=func.now())
 
 class Invoice(Base):
     __tablename__ = "invoices"

@@ -15,14 +15,12 @@ import os
 from dotenv import load_dotenv
 from auth_guard import require_role, require_page, forbid_roles
 from sqlalchemy import func
-from migrations import run_migrations
 from billing import router as billing_router, normalize_phone
 from pages import ALL_PAGES, DEFAULT_PAGES
 
 load_dotenv()
 
-models.Base.metadata.create_all(bind=engine)
-run_migrations(engine)
+# The schema is managed by Alembic: run `alembic upgrade head` (see README).
 
 app = FastAPI()
 
@@ -134,10 +132,12 @@ def list_products(db: Session = Depends(get_db), user: dict = Depends(require_pa
 
 @app.post("/api/products")
 def create_product(product: ProductCreate, db: Session = Depends(get_db), user: dict = Depends(require_page("products")), _ro: dict = Depends(forbid_roles(["Cashier"]))):
+    if product.supplier_id is not None and db.get(models.Supplier, product.supplier_id) is None:
+        raise HTTPException(status_code=422, detail="Unknown supplier")
     p = models.Product(name=product.name, category=product.category, price=product.price,
                        reorder_level=product.reorder_level, supplier_id=product.supplier_id)
     db.add(p)
-    write_audit(db, "api", "CREATE_PRODUCT", f"Product: {product.name}")
+    write_audit(db, user["sub"], "CREATE_PRODUCT", f"Product: {product.name}")
     db.commit()
     db.refresh(p)
     return {"id": p.id, "message": "Product created"}
@@ -152,7 +152,7 @@ def list_suppliers(db: Session = Depends(get_db), user: dict = Depends(require_p
 def create_supplier(supplier: SupplierCreate, db: Session = Depends(get_db), user: dict = Depends(require_page("products")), _ro: dict = Depends(forbid_roles(["Cashier"]))):
     s = models.Supplier(name=supplier.name, contact_email=supplier.contact_email)
     db.add(s)
-    write_audit(db, "api", "CREATE_SUPPLIER", f"Supplier: {supplier.name}")
+    write_audit(db, user["sub"], "CREATE_SUPPLIER", f"Supplier: {supplier.name}")
     db.commit()
     db.refresh(s)
     return {"id": s.id, "message": "Supplier created"}
@@ -172,7 +172,7 @@ def create_customer(customer: CustomerCreate, db: Session = Depends(get_db), use
         raise HTTPException(status_code=409, detail="A customer with this phone number already exists")
     c = models.Customer(name=customer.name, credit_limit=customer.credit_limit, phone=phone)
     db.add(c)
-    write_audit(db, "api", "CREATE_CUSTOMER", f"Customer: {customer.name}")
+    write_audit(db, user["sub"], "CREATE_CUSTOMER", f"Customer: {customer.name}")
     db.commit()
     db.refresh(c)
     return {"id": c.id, "message": "Customer created"}
@@ -189,7 +189,7 @@ def create_complaint(complaint: ComplaintCreate, db: Session = Depends(get_db), 
     n = models.Complaint(customer_name=complaint.customer_name, description=complaint.description,
                          category=complaint.category, product_id=None, status="open")
     db.add(n)
-    write_audit(db, "api", "CREATE_COMPLAINT", f"Complaint: {complaint.description}")
+    write_audit(db, user["sub"], "CREATE_COMPLAINT", f"Complaint: {complaint.description}")
     db.commit()
     db.refresh(n)
     return {"id": n.id, "message": "Complaint logged"}

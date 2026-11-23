@@ -1,4 +1,4 @@
-﻿from database import SessionLocal
+from database import SessionLocal
 import models
 from pages import DEFAULT_PAGES
 
@@ -13,4 +13,3 @@ for email, pages in DEFAULT_PAGES.items():
             db.add(models.UserPage(user_id=u.id, page=p))
 db.commit()
 print("done")
-u

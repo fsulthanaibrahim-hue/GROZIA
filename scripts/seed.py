@@ -11,7 +11,7 @@ from database import SessionLocal, engine
 import models
 from decimal import Decimal
 
-models.Base.metadata.create_all(bind=engine)
+# Tables are created by Alembic (`alembic upgrade head` in services/api) before seeding.
 
 fake = Faker('en_IN')
 random.seed(42)  # Fixed seed so data is reproducible

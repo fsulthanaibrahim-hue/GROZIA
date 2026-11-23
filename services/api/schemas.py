@@ -1,17 +1,25 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from decimal import Decimal
 from typing import Optional, Literal
 
+EMAIL_PATTERN = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
+
+
 class ProductCreate(BaseModel):
-    name: str
-    category: str
-    price: Decimal
-    reorder_level: int = 10
-    supplier_id: Optional[int] = None   
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    name: str = Field(min_length=1, max_length=200)
+    category: str = Field(min_length=1, max_length=80)
+    price: Decimal = Field(gt=0, max_digits=10, decimal_places=2)
+    reorder_level: int = Field(default=10, ge=0, le=100000)
+    supplier_id: Optional[int] = None
+
 
 class SupplierCreate(BaseModel):
-    name: str
-    contact_email: str
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    name: str = Field(min_length=1, max_length=200)
+    contact_email: str = Field(max_length=254, pattern=EMAIL_PATTERN)
 
 class CustomerCreate(BaseModel):
     name: str = Field(min_length=1, max_length=200)

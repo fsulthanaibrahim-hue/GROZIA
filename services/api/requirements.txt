@@ -8,3 +8,5 @@ python-jose[cryptography]
 bcrypt
 faker
 python-dotenv
+alembic
+anthropic
