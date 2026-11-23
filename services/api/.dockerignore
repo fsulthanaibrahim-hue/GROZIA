@@ -1,0 +1,7 @@
+# Secrets are provided at runtime (docker-compose env_file), never baked into the image.
+.env
+*.env
+__pycache__/
+*.pyc
+.pytest_cache/
+tests/

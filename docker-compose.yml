@@ -23,7 +23,15 @@ services:
     build:
       context: ./services/api
       dockerfile: Dockerfile
+    # Secrets (SECRET_KEY, DB_PASSWORD, ANTHROPIC_API_KEY) come from this file at runtime;
+    # .dockerignore keeps it out of the image.
+    env_file:
+      - path: ./services/api/.env
+        required: false
     environment:
+      # Inside Compose the database is the "db" service, not the host's 127.0.0.1:5433.
+      - DB_HOST=db
+      - DB_PORT=5432
       - AGENT_ENABLED=false
     depends_on:
       db:
