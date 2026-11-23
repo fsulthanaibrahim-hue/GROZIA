@@ -1,4 +1,7 @@
-﻿from fastapi import FastAPI, Depends, HTTPException, Response, Request
+from fastapi import FastAPI, Depends, HTTPException, Response, Request
+from fastapi.responses import JSONResponse
+from sqlalchemy.exc import OperationalError
+import logging
 from sqlalchemy.orm import Session
 from database import engine, SessionLocal, get_db
 import models
@@ -10,12 +13,16 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 import os
 from dotenv import load_dotenv
-from auth_guard import require_role, require_page
+from auth_guard import require_role, require_page, forbid_roles
+from sqlalchemy import func
+from migrations import run_migrations
+from billing import router as billing_router, normalize_phone
 from pages import ALL_PAGES, DEFAULT_PAGES
 
 load_dotenv()
 
 models.Base.metadata.create_all(bind=engine)
+run_migrations(engine)
 
 app = FastAPI()
 
@@ -27,6 +34,18 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.include_router(billing_router)
+
+logger = logging.getLogger("grozia.api")
+
+
+@app.exception_handler(OperationalError)
+async def database_unavailable(request: Request, exc: OperationalError):
+    # Connection refused, server restarting, network drop, etc. Report it as a
+    # temporary outage instead of a generic 500 so clients can show a real message.
+    logger.error("Database error on %s %s: %s", request.method, request.url.path, exc.orig)
+    return JSONResponse(status_code=503, content={"detail": "Database is unavailable. Please try again shortly."})
+
 from auth_guard import SECRET_KEY
 ALGORITHM = "HS256"
 
@@ -35,6 +54,10 @@ class ComplaintCreate(BaseModel):
     description: str
     category: str
     product_id: int | None = None
+
+class LoginRequest(BaseModel):
+    email: str
+    password: str
 
 class PageAssignment(BaseModel):
     pages: list[str]
@@ -54,21 +77,37 @@ def seed_users(db: Session = Depends(get_db), user: dict = Depends(require_role(
     owner = models.User(email="owner@grozia.com", hashed_password=hashed_pw, role="Owner")
     manager = models.User(email="manager@grozia.com", hashed_password=hashed_pw, role="Store Manager")
     accountant = models.User(email="accountant@grozia.com", hashed_password=hashed_pw, role="Accountant")
-    db.add_all([owner, manager, accountant])
+    cashier = models.User(email="cashier@grozia.com", hashed_password=hashed_pw, role="Cashier")
+    db.add_all([owner, manager, accountant, cashier])
     db.flush()
-    for u in (owner, manager, accountant):
+    for u in (owner, manager, accountant, cashier):
         for p in DEFAULT_PAGES[u.email]:
             db.add(models.UserPage(user_id=u.id, page=p))
     write_audit(db, "system", "SEED", "Created 3 demo users")
     db.commit()
-    return {"message": "Seeded Owner, Store Manager, and Accountant successfully!"}
+    return {"message": "Seeded Owner, Store Manager, Accountant, and Cashier successfully!"}
 
 @app.post("/api/login")
-def login(response: Response, email: str, password: str, db: Session = Depends(get_db)):
-    user = db.query(models.User).filter(models.User.email == email).first()
-    if not user:
-        raise HTTPException(status_code=401, detail="Invalid email or password")
-    if not bcrypt.checkpw(password.encode("utf-8"), user.hashed_password.encode("utf-8")):
+def login(response: Response, body: LoginRequest | None = None,
+          email: str | None = None, password: str | None = None,
+          db: Session = Depends(get_db)):
+    # Credentials come in the JSON body. Query parameters are still accepted for
+    # older clients, but they leak passwords into URLs and logs, so avoid them.
+    if body is not None:
+        email, password = body.email, body.password
+    email = (email or "").strip()
+    if not email or not password:
+        raise HTTPException(status_code=422, detail="Email and password are required")
+
+    user = db.query(models.User).filter(func.lower(models.User.email) == email.lower()).first()
+    try:
+        valid = user is not None and bcrypt.checkpw(password.encode("utf-8"), user.hashed_password.encode("utf-8"))
+    except ValueError:
+        # Malformed hash stored for this user: treat as a failed login, but log it.
+        logger.error("Unreadable password hash for user %s", user.email if user else email)
+        valid = False
+    if not valid:
+        # Same message for unknown email and wrong password, so accounts can't be probed.
         raise HTTPException(status_code=401, detail="Invalid email or password")
 
     expire = datetime.utcnow() + timedelta(hours=1)
@@ -94,7 +133,7 @@ def list_products(db: Session = Depends(get_db), user: dict = Depends(require_pa
     return [{"id": p.id, "name": p.name, "category": p.category, "price": float(p.price)} for p in products]
 
 @app.post("/api/products")
-def create_product(product: ProductCreate, db: Session = Depends(get_db), user: dict = Depends(require_page("products"))):
+def create_product(product: ProductCreate, db: Session = Depends(get_db), user: dict = Depends(require_page("products")), _ro: dict = Depends(forbid_roles(["Cashier"]))):
     p = models.Product(name=product.name, category=product.category, price=product.price,
                        reorder_level=product.reorder_level, supplier_id=product.supplier_id)
     db.add(p)
@@ -110,7 +149,7 @@ def list_suppliers(db: Session = Depends(get_db), user: dict = Depends(require_p
     return [{"id": s.id, "name": s.name, "contact_email": s.contact_email} for s in suppliers]
 
 @app.post("/api/suppliers")
-def create_supplier(supplier: SupplierCreate, db: Session = Depends(get_db), user: dict = Depends(require_page("products"))):
+def create_supplier(supplier: SupplierCreate, db: Session = Depends(get_db), user: dict = Depends(require_page("products")), _ro: dict = Depends(forbid_roles(["Cashier"]))):
     s = models.Supplier(name=supplier.name, contact_email=supplier.contact_email)
     db.add(s)
     write_audit(db, "api", "CREATE_SUPPLIER", f"Supplier: {supplier.name}")
@@ -121,12 +160,17 @@ def create_supplier(supplier: SupplierCreate, db: Session = Depends(get_db), use
 # --- CUSTOMERS ---
 @app.get("/api/customers")
 def list_customers(db: Session = Depends(get_db), user: dict = Depends(require_page("customers"))):
-    customers = db.query(models.Customer).limit(50).all()
-    return [{"id": c.id, "name": c.name, "credit_limit": float(c.credit_limit)} for c in customers]
+    # Credit accounts only. Walk-in shoppers created at the till have credit_limit 0
+    # and are listed by /api/customers/directory instead.
+    customers = db.query(models.Customer).filter(models.Customer.credit_limit > 0).limit(50).all()
+    return [{"id": c.id, "name": c.name, "phone": c.phone, "credit_limit": float(c.credit_limit)} for c in customers]
 
 @app.post("/api/customers")
-def create_customer(customer: CustomerCreate, db: Session = Depends(get_db), user: dict = Depends(require_page("customers"))):
-    c = models.Customer(name=customer.name, credit_limit=customer.credit_limit)
+def create_customer(customer: CustomerCreate, db: Session = Depends(get_db), user: dict = Depends(require_page("customers")), _ro: dict = Depends(forbid_roles(["Cashier"]))):
+    phone = normalize_phone(customer.phone) if customer.phone and customer.phone.strip() else None
+    if phone and db.query(models.Customer).filter(models.Customer.phone == phone).first():
+        raise HTTPException(status_code=409, detail="A customer with this phone number already exists")
+    c = models.Customer(name=customer.name, credit_limit=customer.credit_limit, phone=phone)
     db.add(c)
     write_audit(db, "api", "CREATE_CUSTOMER", f"Customer: {customer.name}")
     db.commit()
@@ -199,7 +243,8 @@ def get_dashboard_stats(db: Session = Depends(get_db), user: dict = Depends(requ
         "total_products": db.query(models.Product).count(),
         "total_customers": db.query(models.Customer).count(),
         "open_complaints": db.query(models.Complaint).filter(models.Complaint.status == "open").count(),
-        "total_sales": 0.00,
+        "total_sales": float(db.query(func.coalesce(func.sum(models.Bill.total), 0)).scalar()),
         "low_stock": 0,
     }
+
 

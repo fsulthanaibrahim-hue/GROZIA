@@ -1,6 +1,6 @@
-﻿'use client';
+'use client';
 
-import { LayoutDashboard, LogOut, Package, Users, MessageSquare, Settings, Bell } from 'lucide-react';
+import { LayoutDashboard, LogOut, ShoppingCart, Package, Users, MessageSquare, Settings, Bell } from 'lucide-react';
 import { useState, useEffect } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import Link from 'next/link';
@@ -14,15 +14,30 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const [userRole, setUserRole] = useState('');
   const [userPages, setUserPages] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const router = useRouter();
   const pathname = usePathname();
 
   useEffect(() => {
     const init = async () => {
       // The only /api/me call. Child pages read this data from UserContext.
-      const res = await fetch('/api/me', { credentials: 'include' });
+      let res: Response;
+      try {
+        res = await fetch('/api/me', { credentials: 'include' });
+      } catch {
+        setLoadError('Cannot reach the server. Check your connection and reload the page.');
+        return;
+      }
       if (res.status === 401) {
         window.location.href = '/login';
+        return;
+      }
+      if (!res.ok) {
+        setLoadError(
+          res.status === 503
+            ? 'The database is unavailable right now. Please reload in a moment.'
+            : 'The server is not responding. Please reload in a moment.'
+        );
         return;
       }
       const data = await res.json();
@@ -45,6 +60,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   const links = [
     { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, show: true },
+    { href: '/billing', label: 'Billing', icon: ShoppingCart, show: canAccessRoute(userPages, '/billing') },
     { href: '/products', label: 'Inventory', icon: Package, show: canAccessRoute(userPages, '/products') },
     { href: '/customers', label: 'Customers', icon: Users, show: canAccessRoute(userPages, '/customers') },
     { href: '/complaints', label: 'Complaints', icon: MessageSquare, show: canAccessRoute(userPages, '/complaints') },
@@ -58,6 +74,20 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   useEffect(() => {
     if (!loading && !allowed) router.replace('/403');
   }, [loading, allowed, router]);
+
+  if (loadError) {
+    return (
+      <div className="flex h-screen flex-col items-center justify-center gap-4 bg-[#EAEFE7] px-6 text-center text-[#17261F]">
+        <p role="alert" className="text-lg font-medium">{loadError}</p>
+        <button
+          onClick={() => window.location.reload()}
+          className="rounded-md bg-[#17261F] px-5 py-2.5 font-semibold text-[#EAEFE7] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F2B705]"
+        >
+          Reload
+        </button>
+      </div>
+    );
+  }
 
   if (loading) {
     return (

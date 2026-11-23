@@ -13,3 +13,4 @@ for email, pages in DEFAULT_PAGES.items():
             db.add(models.UserPage(user_id=u.id, page=p))
 db.commit()
 print("done")
+u

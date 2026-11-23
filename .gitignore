@@ -28,3 +28,7 @@ node_modules/
 dist/
 build/
 .env
+
+# Database dumps and backups (contain customer data and password hashes)
+backups/
+grozia_backup*.sql

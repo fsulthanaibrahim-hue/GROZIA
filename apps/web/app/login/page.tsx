@@ -17,22 +17,44 @@ export default function Login() {
     setError('');
     setIsLoading(true);
 
+    let res: Response;
     try {
-      const params = new URLSearchParams({ email, password });
-      const res = await fetch(`/api/login?${params.toString()}`, {
+      // Credentials go in the request body, never the URL (URLs end up in logs and history).
+      res = await fetch('/api/login', {
         method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
+        body: JSON.stringify({ email: email.trim(), password }),
       });
+    } catch {
+      setError('Cannot reach the server. Check your connection and try again.');
+      setIsLoading(false);
+      return;
+    }
 
-      if (!res.ok) throw new Error('Invalid credentials');
-
+    if (res.ok) {
       // 👇 Force a hard reload. This destroys the old login state and fetches the dashboard fresh.
       window.location.href = '/dashboard';
-      
-    } catch {
-      setError('Email or password is incorrect.');
-      setIsLoading(false);
+      return;
     }
+
+    // FastAPI sends {"detail": "..."}; a proxy error (API not running) sends plain text.
+    let detail = '';
+    try {
+      const body = await res.json();
+      if (typeof body?.detail === 'string') detail = body.detail;
+    } catch {}
+
+    if (res.status === 401) {
+      setError(detail || 'Invalid email or password');
+    } else if (res.status === 422) {
+      setError('Please enter a valid email and password.');
+    } else if (res.status === 503) {
+      setError(detail || 'The database is unavailable. Please try again shortly.');
+    } else {
+      setError('The login service is not responding. Please try again in a moment, or contact your administrator.');
+    }
+    setIsLoading(false);
   };
 
   return (

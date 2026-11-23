@@ -146,7 +146,7 @@ export default function DashboardPage() {
 
     return (
       <Shell>
-        <Header title="Good to see you, Owner" subtitle="Here is your shop’s full overview." />
+        <Header title="Good to see you, Owner" subtitle="Here is your shop's full overview." />
         <StatStrip stats={stats} />
         {has('complaints') && (
           <div className="flex flex-wrap items-center justify-between gap-6 rounded-lg bg-[#17261F] p-6 text-[#EAEFE7] sm:p-8">
@@ -196,7 +196,7 @@ export default function DashboardPage() {
       stats.push({ label: 'Credit customers', value: customers.length, icon: <Users size={18} className={iconClass} /> });
       stats.push({
         label: 'Total credit',
-        value: `₹${totalCredit.toLocaleString('en-IN')}`,
+        value: `â‚¹${totalCredit.toLocaleString('en-IN')}`,
         icon: <DollarSign size={18} className={iconClass} />,
       });
     }
@@ -212,6 +212,36 @@ export default function DashboardPage() {
         >
           Manage your customers and invoices.
         </Callout>
+      </Shell>
+    );
+  }
+
+  if (role === 'Cashier') {
+    const stats: Stat[] = [];
+    if (has('products')) stats.push({ label: 'Products', value: products.length, icon: <Package size={18} className={iconClass} /> });
+    if (has('customers')) stats.push({ label: 'Credit customers', value: customers.length, icon: <Users size={18} className={iconClass} /> });
+
+    return (
+      <Shell>
+        <Header title="Good to see you, Cashier" subtitle="Bill customers, look up prices and purchase history." />
+        <StatStrip stats={stats} />
+        {has('billing') ? (
+          <Callout
+            title="Start billing"
+            barClass="border-l-[#F2B705]"
+            action={<Link href="/billing" className={primaryLink}>Open billing</Link>}
+          >
+            Ring up items, enter the customer&rsquo;s mobile number and their history comes up automatically.
+          </Callout>
+        ) : (
+          <Callout
+            title="Quick lookup"
+            barClass="border-l-[#17261F]"
+            action={has('products') ? <Link href="/products" className={primaryLink}>Check prices</Link> : undefined}
+          >
+            Find product prices and customer credit limits.
+          </Callout>
+        )}
       </Shell>
     );
   }

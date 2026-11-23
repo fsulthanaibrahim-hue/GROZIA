@@ -1,6 +1,11 @@
-from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, Numeric, UniqueConstraint
+from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, Numeric, UniqueConstraint, Index
+from sqlalchemy.orm import relationship
 from database import Base
-from datetime import datetime
+from datetime import datetime, timezone
+
+
+def utcnow():
+    return datetime.now(timezone.utc)
 
 class User(Base):
     __tablename__ = "users"
@@ -34,9 +39,15 @@ class Product(Base):
 
 class Customer(Base):
     __tablename__ = "customers"
+    # Phone is the unique customer identifier for billing. NULL is allowed so
+    # older credit-only customers (created before phone numbers) stay valid;
+    # Postgres unique indexes permit many NULLs.
+    __table_args__ = (Index("uq_customers_phone", "phone", unique=True),)
     id = Column(Integer, primary_key=True, index=True)
     name = Column(String, nullable=False)
     credit_limit = Column(Numeric(10, 2), default=0)
+    phone = Column(String(15), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
 
 class Invoice(Base):
     __tablename__ = "invoices"
@@ -71,3 +82,35 @@ class UserPage(Base):
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     page = Column(String, nullable=False)
+
+
+class Bill(Base):
+    """One checkout at the till. Amounts are computed server-side from product prices."""
+    __tablename__ = "bills"
+    id = Column(Integer, primary_key=True, index=True)
+    customer_id = Column(Integer, ForeignKey("customers.id"), nullable=False, index=True)
+    cashier_email = Column(String, nullable=False)
+    subtotal = Column(Numeric(12, 2), nullable=False)        # sum of qty * unit price
+    discount_total = Column(Numeric(12, 2), nullable=False)  # line discounts + bill discount
+    bill_discount = Column(Numeric(12, 2), nullable=False, default=0)
+    total = Column(Numeric(12, 2), nullable=False)
+    payment_method = Column(String(10), nullable=False, default="cash")
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False, index=True)
+
+    customer = relationship("Customer")
+    items = relationship("BillItem", back_populates="bill", cascade="all, delete-orphan", order_by="BillItem.id")
+
+
+class BillItem(Base):
+    """A line on a bill. Name and price are snapshotted so history stays accurate if a product changes."""
+    __tablename__ = "bill_items"
+    id = Column(Integer, primary_key=True, index=True)
+    bill_id = Column(Integer, ForeignKey("bills.id", ondelete="CASCADE"), nullable=False, index=True)
+    product_id = Column(Integer, ForeignKey("products.id"), nullable=True)
+    product_name = Column(String, nullable=False)
+    unit_price = Column(Numeric(10, 2), nullable=False)
+    quantity = Column(Integer, nullable=False)
+    discount = Column(Numeric(12, 2), nullable=False, default=0)
+    line_total = Column(Numeric(12, 2), nullable=False)
+
+    bill = relationship("Bill", back_populates="items")

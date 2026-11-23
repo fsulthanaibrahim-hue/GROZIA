@@ -1,7 +1,8 @@
-﻿export type Role = 'Owner' | 'Store Manager' | 'Accountant';
+export type Role = 'Owner' | 'Store Manager' | 'Accountant' | 'Cashier';
 
 // URL prefix -> page key stored in the database (user_pages.page)
 export const ROUTE_TO_PAGE: Record<string, string> = {
+  '/billing': 'billing',
   '/products': 'products',
   '/customers': 'customers',
   '/complaints': 'complaints',
@@ -22,3 +23,5 @@ export function canAccessRoute(pages: string[], pathname: string): boolean {
   if (!page) return true;
   return pages.includes(page);
 }
+
+

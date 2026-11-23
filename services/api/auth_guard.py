@@ -1,4 +1,4 @@
-from fastapi import Depends, HTTPException, Request
+﻿from fastapi import Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 from jose import jwt, JWTError
 import os
@@ -53,3 +53,28 @@ def require_page(page: str):
             raise HTTPException(status_code=403, detail=f"Forbidden: page '{page}' is not assigned to your account")
         return user
     return page_checker
+
+def require_any_page(pages: list[str]):
+    """Allow the request if at least one of `pages` is assigned to the user."""
+    def page_checker(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+        db_user = db.query(models.User).filter(models.User.email == user.get("sub")).first()
+        if not db_user:
+            raise HTTPException(status_code=401, detail="User no longer exists")
+        assigned = (
+            db.query(models.UserPage.id)
+            .filter(models.UserPage.user_id == db_user.id, models.UserPage.page.in_(pages))
+            .first()
+        )
+        if not assigned:
+            raise HTTPException(status_code=403, detail=f"Forbidden: none of {pages} is assigned to your account")
+        return user
+    return page_checker
+
+
+def forbid_roles(blocked: list[str]):
+    """Deny write endpoints to specific roles (e.g. read-only Cashier)."""
+    def checker(user: dict = Depends(get_current_user)):
+        if user.get("role") in blocked:
+            raise HTTPException(status_code=403, detail=f"Forbidden: Role {user.get('role')} is read-only")
+        return user
+    return checker
