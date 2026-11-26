@@ -1,6 +1,6 @@
 ﻿from fastapi import Depends, HTTPException, Request
 from sqlalchemy.orm import Session
-from jose import jwt, JWTError
+from jose import jwt, JWTError, ExpiredSignatureError
 import os
 from dotenv import load_dotenv
 
@@ -24,8 +24,10 @@ def get_current_user(request: Request):
         payload = jwt.decode(
             token, SECRET_KEY, algorithms=[ALGORITHM], options={"require_exp": True}
         )
+    except ExpiredSignatureError:
+        raise HTTPException(status_code=401, detail="Your session has expired. Please log in again.")
     except JWTError:
-        raise HTTPException(status_code=401, detail="Invalid or expired token")
+        raise HTTPException(status_code=401, detail="Invalid token. Please log in again.")
     if not payload.get("sub"):
         raise HTTPException(status_code=401, detail="Invalid token")
     return payload

@@ -1,8 +1,9 @@
 'use client';
 
 import { useState } from 'react';
-import { useRouter } from 'next/navigation';
+
 import { Eye, EyeOff } from 'lucide-react';
+import { hardRedirect } from '@/lib/navigation';
 
 export default function Login() {
   const [email, setEmail] = useState('');
@@ -10,7 +11,6 @@ export default function Login() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
-  const router = useRouter();
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -34,7 +34,7 @@ export default function Login() {
 
     if (res.ok) {
       // 👇 Force a hard reload. This destroys the old login state and fetches the dashboard fresh.
-      window.location.href = '/dashboard';
+      hardRedirect('/dashboard');
       return;
     }
 

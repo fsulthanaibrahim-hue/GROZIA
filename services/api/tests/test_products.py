@@ -9,7 +9,9 @@ def test_create_and_list_product(login, db):
     assert r.status_code == 200, r.text
 
     listed = owner.get("/api/products").json()
-    assert listed == [{"id": r.json()["id"], "name": "Milk 1L", "category": "Dairy", "price": 62.5}]
+    assert listed == [{"id": r.json()["id"], "name": "Milk 1L", "category": "Dairy", "price": 62.5, "gst_rate": None,
+                       "reorder_level": 10, "is_active": True, "cost_price": None,
+                       "stock_quantity": None, "lead_time_days": None, "stock_status": "not_recorded"}]
 
     # F6: the audit trail names the real user, not "api"
     entry = db.query(models.AuditLog).filter_by(action="CREATE_PRODUCT").one()
@@ -36,30 +38,20 @@ def test_invalid_product_input_is_rejected(login):
     assert owner.get("/api/products").json() == []
 
 
-def test_unknown_supplier_is_422_not_500(login):
+def test_supplier_management_is_gone(login):
     owner = login("owner")
-    r = owner.post("/api/products", json={**PRODUCT, "supplier_id": 999})
-    assert r.status_code == 422
-    assert r.json()["detail"] == "Unknown supplier"
-
-
-def test_product_with_existing_supplier(login):
-    owner = login("owner")
-    sid = owner.post("/api/suppliers", json={"name": "Fresh Farms", "contact_email": "orders@fresh.example"}).json()["id"]
-    assert owner.post("/api/products", json={**PRODUCT, "supplier_id": sid}).status_code == 200
-
-
-def test_supplier_email_is_validated(login):
-    owner = login("owner")
-    r = owner.post("/api/suppliers", json={"name": "X", "contact_email": "not-an-email"})
-    assert r.status_code == 422
+    assert owner.get("/api/suppliers").status_code == 404
+    assert owner.post("/api/suppliers", json={"name": "X", "contact_email": "a@b.co"}).status_code == 404
+    # An old client still sending supplier_id is not rejected; the field is simply ignored.
+    r = owner.post("/api/products", json={**PRODUCT, "supplier_id": 3})
+    assert r.status_code == 200
+    assert "supplier_id" not in owner.get("/api/products").json()[0]
 
 
 def test_cashier_is_read_only(login):
     cashier = login("cashier")
     assert cashier.get("/api/products").status_code == 200
     assert cashier.post("/api/products", json=PRODUCT).status_code == 403
-    assert cashier.post("/api/suppliers", json={"name": "X", "contact_email": "a@b.co"}).status_code == 403
 
 
 def test_page_permission_is_enforced(login):

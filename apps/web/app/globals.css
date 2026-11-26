@@ -1,8 +1,31 @@
 @import "tailwindcss";
 
+/* Phones: tables keep their key columns and actions on screen; columns listed as m-hide-N on the <table>
+   are hidden below 640 px and come back from tablet width (the table's sideways scroll stays as a fallback). */
+@media (max-width: 639.98px) {
+  .m-hide-1 :is(th, td):nth-child(1) { display: none; }
+  .m-hide-2 :is(th, td):nth-child(2) { display: none; }
+  .m-hide-3 :is(th, td):nth-child(3) { display: none; }
+  .m-hide-4 :is(th, td):nth-child(4) { display: none; }
+  .m-hide-5 :is(th, td):nth-child(5) { display: none; }
+  .m-hide-6 :is(th, td):nth-child(6) { display: none; }
+  .m-hide-7 :is(th, td):nth-child(7) { display: none; }
+  .m-hide-8 :is(th, td):nth-child(8) { display: none; }
+  .m-hide-9 :is(th, td):nth-child(9) { display: none; }
+  .m-hide-10 :is(th, td):nth-child(10) { display: none; }
+  /* the remaining columns get tighter side padding so the actions column fits a phone */
+  table[class*="m-hide-"] :is(th, td) { padding-left: 0.625rem; padding-right: 0.625rem; }
+}
+
+/* A box that scrolls sideways (wide tables on phones) is the containing block for absolutely positioned
+   children such as screen-reader-only labels; otherwise they escape it and widen the whole page. */
+@layer base {
+  :where(.overflow-x-auto, .overflow-x-scroll, .overflow-auto) { position: relative; }
+}
+
 body {
-  background-color: #f8fafc;
-  color: #0f172a;
+  background-color: #eaefe7; /* GROZIA canvas: never shows as a white band under the app */
+  color: #17261f;
   margin: 0;
   padding: 0;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;

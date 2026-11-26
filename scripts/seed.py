@@ -1,5 +1,5 @@
 import random
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from faker import Faker
 import sys
 import os
@@ -7,7 +7,7 @@ import os
 # Add services/api to path so we can import models
 sys.path.append(os.path.join(os.path.dirname(__file__), '..', 'services', 'api'))
 
-from database import SessionLocal, engine
+from database import SessionLocal
 import models
 from decimal import Decimal
 
@@ -25,15 +25,6 @@ def seed():
         db.close()
         return
 
-    # 2. Suppliers (15)
-    print("Seeding suppliers...")
-    suppliers = []
-    for _ in range(15):
-        s = models.Supplier(name=fake.company(), contact_email=fake.email())
-        suppliers.append(s)
-    db.add_all(suppliers)
-    db.commit()
-
     # 3. Products (120)
     print("Seeding products...")
     categories = ["Dairy", "Bakery", "Beverages", "Snacks", "Produce"]
@@ -44,7 +35,6 @@ def seed():
             category=random.choice(categories),
             price=Decimal(random.randint(10, 500)),
             reorder_level=random.randint(5, 20),
-            supplier_id=random.choice(suppliers).id
         )
         products.append(p)
     db.add_all(products)
@@ -65,7 +55,7 @@ def seed():
 
     # 6. Sales & Complaints (90 days)
     print("Seeding sales and complaints...")
-    today = datetime.utcnow().date()
+    today = datetime.now(timezone.utc).replace(tzinfo=None).date()
     for day_offset in range(90):
         day = today - timedelta(days=89 - day_offset)
         
@@ -131,21 +121,20 @@ def seed():
         inv = models.Invoice(
             customer_id=random.choice(customers).id,
             amount=Decimal(random.randint(500, 20000)),
-            due_date=datetime.utcnow() + timedelta(days=-days_ago + 30),
+            due_date=datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(days=-days_ago + 30),
             status="open" if days_ago < 30 else "overdue"
         )
         db.add(inv)
     
     db.commit()
     
-    print("\n✅ Seeding complete!")
-    print(f"   - {len(suppliers)} suppliers")
+    print("\nSeeding complete!")
     print(f"   - {len(products)} products")
     print(f"   - {len(customers)} customers")
     print(f"   - ~{db.query(models.Sale).count()} sales")
     print(f"   - ~{db.query(models.Complaint).count()} complaints")
     print(f"   - {db.query(models.Invoice).count()} invoices")
-    print(f"\n🌱 Planted story: Bestsellers {bestseller_1.id} and {bestseller_2.id} have ZERO sales in the latest week, availability complaints spiked!")
+    print(f"\nPlanted story: Bestsellers {bestseller_1.id} and {bestseller_2.id} have ZERO sales in the latest week, availability complaints spiked!")
     
     db.close()
 

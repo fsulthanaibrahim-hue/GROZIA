@@ -74,6 +74,15 @@ def clean_tables():
     names = ", ".join(t.name for t in reversed(models.Base.metadata.sorted_tables))
     with engine.begin() as conn:
         conn.execute(text(f"TRUNCATE {names} RESTART IDENTITY CASCADE"))
+        # Restore the seed data that migration 0006 creates (TRUNCATE removed it).
+        conn.execute(text("""
+            INSERT INTO alert_rules (name, description, trigger_event, alert_type, conditions, priority,
+                                     recipient_roles, is_active, is_system, created_at)
+            VALUES ('Cashier Product Return Request',
+                    'Raised automatically when a cashier submits a product return request that passes validation.',
+                    'return_request.created', 'return_request', '{}'::jsonb, 'normal',
+                    '["Store Manager", "Owner"]'::jsonb, true, true, now())
+        """))
 
 
 @pytest.fixture
@@ -114,10 +123,10 @@ def client(app):
 def login(app, make_user):
     """login("owner") -> a TestClient holding that role's session cookie."""
     roles = {
-        "owner": ("Owner", ["billing", "products", "customers", "complaints", "settings"]),
-        "manager": ("Store Manager", ["billing", "products", "customers", "complaints"]),
-        "accountant": ("Accountant", ["customers"]),
-        "cashier": ("Cashier", ["billing", "products", "customers"]),
+        "owner": ("Owner", ["billing", "products", "customers", "complaints", "alerts", "accounts", "settings"]),
+        "manager": ("Store Manager", ["billing", "products", "customers", "complaints", "alerts"]),
+        "accountant": ("Accountant", ["customers", "accounts"]),
+        "cashier": ("Cashier", ["billing", "returns", "products", "customers"]),
     }
     clients = []
 
@@ -134,3 +143,63 @@ def login(app, make_user):
     yield _login
     for c in clients:
         c.close()
+
+
+# ------------------------------------------------------------------ shared by the AI finance tests
+
+import finance  # noqa: E402
+from datetime import timedelta  # noqa: E402
+
+TODAY = finance.today_ist()
+YESTERDAY = TODAY - timedelta(days=1)
+
+
+def at(day, hour=11):
+    return finance.day_start(day) + timedelta(hours=hour)
+
+
+@pytest.fixture
+def books(db, login):
+    """Today: cash bill 2 Milk + 1 Rice with Rs.10 bill discount (664.00) and a cash bill of 1 Bread (45.00, no cost, no GST
+    rate); rent Rs.300 by bank. Yesterday: UPI bill 1 Milk (62.50); electricity Rs.100 paid in cash; cash counted Rs.10 short."""
+    milk = models.Product(name="Milk 1L", category="Dairy", price=62.50, gst_rate=5, cost_price=50)
+    rice = models.Product(name="Rice 5kg", category="Grocery", price=549, gst_rate=18, cost_price=480)
+    bread = models.Product(name="Bread", category="Bakery", price=45)
+    db.add_all([milk, rice, bread])
+    db.commit()
+    cashier, owner, acc = login("cashier"), login("owner"), login("accountant")
+
+    def bill(items, when, method="cash", **extra):
+        r = cashier.post("/api/billing/checkout", json={"customer_phone": "9876543210", "customer_name": "Priya", "items": items,
+                                                       "payment_method": method, "amount_tendered": 2000 if method == "cash" else None, **extra})
+        assert r.status_code == 200, r.text
+        b = db.get(models.Bill, r.json()["bill"]["id"])
+        b.created_at = when
+        db.commit()
+
+    bill([{"product_id": milk.id, "quantity": 2}, {"product_id": rice.id, "quantity": 1}], at(TODAY), bill_discount=10)
+    bill([{"product_id": bread.id, "quantity": 1}], at(TODAY, 12))
+    bill([{"product_id": milk.id, "quantity": 1}], at(YESTERDAY, 19), method="upi")
+    for d, cat, amt, mode in ((TODAY, "rent", 300, "bank"), (YESTERDAY, "utilities", 100, "cash")):
+        r = acc.post("/api/accounts/expenses", json={"expense_date": d.isoformat(), "category": cat, "description": cat.title(),
+                                                     "amount": amt, "payment_mode": mode})
+        assert r.status_code == 201, r.text
+    r = acc.post("/api/accounts/cash/verifications", json={"business_date": YESTERDAY.isoformat(), "opening_cash": 1000, "actual_cash": 890})
+    assert r.status_code == 201, r.text
+    return {"owner": owner, "acc": acc, "cashier": cashier}
+
+
+@pytest.fixture
+def claude(monkeypatch):
+    """Point the real Anthropic SDK at a stand-in transport (tests/fake_claude.py); returns (install, recorder)."""
+    import anthropic
+    import ai
+    from tests import fake_claude as fc
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key-not-real")
+    rec = fc.Recorder()
+
+    def install(reply):
+        monkeypatch.setattr(ai, "_client", anthropic.AsyncAnthropic(
+            api_key="test-key-not-real", base_url="https://claude.test", max_retries=0,
+            http_client=anthropic.DefaultAsyncHttpxClient(transport=fc.transport(reply, rec))))
+    return install, rec

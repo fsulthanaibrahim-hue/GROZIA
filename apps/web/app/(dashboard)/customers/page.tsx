@@ -1,11 +1,14 @@
 'use client';
 
-import { useState, useEffect, useMemo } from 'react';
-import { useRouter } from 'next/navigation';
-import { Users, Search, Plus, X, CreditCard, History } from 'lucide-react';
-import { CustomerSummary, inr, dateTime, formatPhone, normalizePhone, getJSON, errorMessage } from '@/lib/billing';
-import { CustomerHistoryModal } from '@/components/billing';
+import { useState, useEffect } from 'react';
+import { Users, Search, Plus, CreditCard, History, Pencil, Trash2 } from 'lucide-react';
+import { CustomerSummary, inr, dateTime, formatPhone, normalizePhone, isValidMobile, sanitizeMobile, errorMessage } from '@/lib/billing';
+import { CustomerHistoryModal, Modal, INPUT, PRIMARY_BTN, SECONDARY_BTN } from '@/components/billing';
+import { Notice, useNotice } from '@/components/notice';
+import { PhoneInput } from '@/components/phone-input';
 import { useCurrentUser } from '@/lib/user-context';
+import { useDebounced, usePagedList } from '@/lib/pagination';
+import { Pagination } from '@/components/pagination';
 
 const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#17261F]';
 
@@ -20,15 +23,12 @@ export default function CustomersPage() {
 
   return (
     <div
-      className="min-h-screen bg-[#EAEFE7] px-4 py-8 text-[#17261F] sm:px-8 sm:py-12"
+      className="min-h-full bg-[#EAEFE7] px-4 py-8 text-[#17261F] sm:px-8 sm:py-12"
       style={{ fontFamily: "'Figtree', system-ui, sans-serif" }}
     >
       <style>{`
         @import url('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Figtree:wght@400;500;600&display=swap');
         .font-display { font-family: 'Bricolage Grotesque', 'Figtree', system-ui, sans-serif; }
-        @keyframes modal-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
-        .modal-in { animation: modal-in 160ms ease-out; }
-        @media (prefers-reduced-motion: reduce) { .modal-in { animation: none; } }
       `}</style>
 
       <div className="mx-auto max-w-5xl">
@@ -56,29 +56,21 @@ export default function CustomersPage() {
 /** Every customer who has been billed, searchable by phone number or name. */
 function PurchaseHistory() {
   const [search, setSearch] = useState('');
-  const [rows, setRows] = useState<CustomerSummary[] | null>(null);
-  const [error, setError] = useState('');
   const [openId, setOpenId] = useState<number | null>(null);
+  const term = useDebounced(search.trim(), 200);
+  const list = usePagedList<CustomerSummary>(term, (page, size) =>
+    `/api/customers/directory?${new URLSearchParams({ search: term, page: String(page), page_size: String(size) })}`);
+  const rows = list.items;
+  const total = list.data?.total ?? 0;
+  const error = list.error;
 
+  // A full phone number that matches exactly one customer opens their history straight away.
+  const only = list.data?.total === 1 ? list.data.items[0] : null;
   useEffect(() => {
-    const ctrl = new AbortController();
-    const t = setTimeout(() => {
-      getJSON<CustomerSummary[]>(`/api/customers/directory?search=${encodeURIComponent(search.trim())}`, ctrl.signal)
-        .then(r => {
-          if (!r) return;
-          setRows(r);
-          setError('');
-          // A full phone number that matches exactly one customer opens their history straight away.
-          const exact = normalizePhone(search);
-          if (exact && r.length === 1 && r[0].phone === exact) setOpenId(r[0].id);
-        })
-        .catch(e => e.name !== 'AbortError' && setError(e.message));
-    }, search ? 200 : 0);
-    return () => {
-      clearTimeout(t);
-      ctrl.abort();
-    };
-  }, [search]);
+    const exact = normalizePhone(term);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reacting to a finished search
+    if (exact && only && only.phone === exact) setOpenId(only.id);
+  }, [term, only]);
 
   return (
     <>
@@ -90,9 +82,9 @@ function PurchaseHistory() {
         <p className="mt-2 text-[#17261F]/65">
           {rows === null
             ? 'Loading customers…'
-            : search
-              ? `${rows.length} ${rows.length === 1 ? 'match' : 'matches'}`
-              : `${rows.length} ${rows.length === 1 ? 'customer' : 'customers'} billed at the till`}
+            : term
+              ? `${total} ${total === 1 ? 'match' : 'matches'}`
+              : `${total} ${total === 1 ? 'customer' : 'customers'} billed at the till`}
         </p>
       </header>
 
@@ -114,7 +106,7 @@ function PurchaseHistory() {
 
         {rows && rows.length > 0 && (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[640px] text-left">
+            <table className="m-hide-3 m-hide-5 w-full text-left sm:min-w-[640px]">
               <thead>
                 <tr className="border-b border-[#17261F]/15 text-sm text-[#17261F]/60">
                   <th className="px-4 py-3 font-medium">Customer</th>
@@ -149,11 +141,14 @@ function PurchaseHistory() {
 
         {rows && rows.length === 0 && (
           <div className="px-4 py-14 text-center">
-            <p className="font-display text-xl font-semibold">{search ? `No customer matches “${search}”` : 'No customers yet'}</p>
+            <p className="font-display text-xl font-semibold">{term ? `No customer matches “${term}”` : 'No customers yet'}</p>
             <p className="mt-1 text-sm text-[#17261F]/60">
-              {search ? 'Check the number, or search with fewer digits.' : 'Customers are saved automatically when a bill is completed.'}
+              {term ? 'Check the number, or search with fewer digits.' : 'Customers are saved automatically when a bill is completed.'}
             </p>
           </div>
+        )}
+        {list.data && (
+          <Pagination page={list.page} pages={list.data.pages} onPage={list.setPage} busy={list.loading} label="Customers" />
         )}
       </div>
 
@@ -162,273 +157,234 @@ function PurchaseHistory() {
   );
 }
 
-/** Customers who buy on credit (the original Customers page). */
+/** Customers who buy on credit (the original Customers page), now with edit and delete. */
+type CreditCustomer = { id: number; name: string; phone: string | null; credit_limit: number };
+
 function CreditAccounts() {
   const user = useCurrentUser();
   const readOnly = user?.role === 'Cashier';
-  const router = useRouter();
-  const [customers, setCustomers] = useState<any[]>([]);
-  const [formError, setFormError] = useState('');
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [isLoading, setIsLoading] = useState(false);
+  const { notice, show } = useNotice();
   const [query, setQuery] = useState('');
-  const [name, setName] = useState('');
-  const [creditLimit, setCreditLimit] = useState('');
-  const [phone, setPhone] = useState('');
+  const [editing, setEditing] = useState<CreditCustomer | 'new' | null>(null);
+  const [deleting, setDeleting] = useState<CreditCustomer | null>(null);
+  const [busy, setBusy] = useState(false);
 
-  // One call on load. Authentication is already checked by the dashboard layout,
-  // and the API itself returns 401/403 if the session or page assignment is missing.
-  useEffect(() => {
-    fetchCustomers();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  const term = useDebounced(query.trim());
+  const list = usePagedList<CreditCustomer>(term, (page, size) =>
+    `/api/customers?${new URLSearchParams({ search: term, page: String(page), page_size: String(size) })}`);
+  const customers = list.items;
+  const visible = customers ?? [];
+  const load = async () => list.reload();
 
-  const fetchCustomers = async () => {
+  const remove = async () => {
+    if (!deleting) return;
+    setBusy(true);
     try {
-      const res = await fetch('/api/customers', {
-        cache: 'no-store',
-        credentials: 'include',
-      });
-      if (res.ok) setCustomers(await res.json());
-      else if (res.status === 401) window.location.href = '/login';
-      else if (res.status === 403) router.replace('/403');
-    } catch (error) {
-      console.error(error);
-    }
-  };
-
-  const openModal = () => {
-    setFormError('');
-    setIsModalOpen(true);
-  };
-
-  const closeModal = () => {
-    setIsModalOpen(false);
-    setFormError('');
-    setName('');
-    setCreditLimit('');
-    setPhone('');
-  };
-
-  const handleAddCustomer = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setFormError('');
-
-    const limit = parseFloat(creditLimit);
-    if (!Number.isFinite(limit) || limit <= 0) {
-      setFormError('Credit limit must be a positive number.');
-      return;
-    }
-    const cleanPhone = phone.trim() ? normalizePhone(phone) : null;
-    if (phone.trim() && !cleanPhone) {
-      setFormError('Enter a valid 10-digit mobile number, or leave it blank.');
-      return;
-    }
-
-    setIsLoading(true);
-    try {
-      const res = await fetch('/api/customers', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ name: name.trim(), credit_limit: limit, phone: cleanPhone }),
-      });
+      const res = await fetch(`/api/customers/${deleting.id}`, { method: 'DELETE', credentials: 'include' });
       if (res.ok) {
-        closeModal();
-        await fetchCustomers();
-      } else if (res.status === 409) {
-        setFormError(await errorMessage(res, 'A customer with this phone number already exists.'));
-      } else if (res.status === 422) {
-        setFormError('Please enter a valid name and a positive credit limit.');
-      } else if (res.status === 403) {
-        setFormError('You do not have permission to add customers.');
+        show('success', `${deleting.name} was deleted.`);
+        setDeleting(null);
+        await load();
       } else {
-        setFormError('Could not save the customer. Try again.');
+        show('error', await errorMessage(res, 'Could not delete the customer.'));
+        setDeleting(null);
       }
-    } catch (error) {
-      console.error(error);
-      setFormError('Could not save the customer. Try again.');
+    } catch {
+      show('error', 'Could not reach the server.');
     } finally {
-      setIsLoading(false);
+      setBusy(false);
     }
   };
-
-  const visible = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return customers;
-    return customers.filter((c: any) => c.name.toLowerCase().includes(q));
-  }, [customers, query]);
 
   return (
     <>
-      <div>
-        <header className="mb-8 flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <h1 className="font-display flex items-center gap-3 text-4xl font-extrabold tracking-tight sm:text-5xl">
-              <Users className="h-9 w-9 text-[#17261F]/40" strokeWidth={1.75} />
-              Credit customers
-            </h1>
-            <p className="mt-2 text-[#17261F]/65">
-              {customers.length === 0
-                ? 'Customers who buy on credit will be listed here.'
-                : `${customers.length} ${customers.length === 1 ? 'customer' : 'customers'} buying on credit`}
-            </p>
-          </div>
-          {!readOnly && <button
-            onClick={openModal}
-            className={`flex items-center gap-2 rounded-md bg-[#17261F] px-5 py-2.5 font-semibold text-[#EAEFE7] transition-colors hover:bg-[#25392F] ${FOCUS}`}
-          >
+      <header className="mb-8 flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="font-display flex items-center gap-3 text-4xl font-extrabold tracking-tight sm:text-5xl">
+            <Users className="h-9 w-9 text-[#17261F]/40" strokeWidth={1.75} />
+            Credit customers
+          </h1>
+          <p className="mt-2 text-[#17261F]/65">
+            {!list.data
+              ? 'Loading…'
+              : term
+                ? `${list.data.total} ${list.data.total === 1 ? 'match' : 'matches'}`
+                : list.data.total === 0
+                  ? 'Customers who buy on credit will be listed here.'
+                  : `${list.data.total} ${list.data.total === 1 ? 'customer' : 'customers'} buying on credit`}
+          </p>
+        </div>
+        {!readOnly && (
+          <button onClick={() => setEditing('new')} className={PRIMARY_BTN}>
             <Plus size={18} strokeWidth={2.5} /> Add customer
-          </button>}
-        </header>
+          </button>
+        )}
+      </header>
 
-        <div className="overflow-hidden rounded-lg border border-[#17261F]/15 bg-white">
-          <label className="flex items-center gap-3 border-b border-[#17261F]/15 px-4 py-3 focus-within:bg-[#F6F9F4]">
-            <Search size={18} className="text-[#17261F]/45" />
-            <span className="sr-only">Search customers</span>
-            <input
-              type="text"
-              value={query}
-              onChange={e => setQuery(e.target.value)}
-              placeholder="Search by name"
-              className="w-full bg-transparent text-sm outline-none placeholder:text-[#17261F]/45"
-            />
-          </label>
+      <Notice notice={notice} />
 
+      <div className="overflow-hidden rounded-lg border border-[#17261F]/15 bg-white">
+        <label className="flex items-center gap-3 border-b border-[#17261F]/15 px-4 py-3 focus-within:bg-[#F6F9F4]">
+          <Search size={18} className="text-[#17261F]/45" />
+          <span className="sr-only">Search credit customers</span>
+          <input
+            type="search"
+            value={query}
+            onChange={e => setQuery(e.target.value)}
+            placeholder="Search by name or phone"
+            className="w-full bg-transparent py-1 text-sm outline-none placeholder:text-[#17261F]/45"
+          />
+        </label>
+
+        {customers === null ? (
+          <div className="space-y-2 p-4" aria-busy="true">
+            {[0, 1, 2].map(i => <div key={i} className="h-10 animate-pulse rounded bg-[#EAEFE7]" />)}
+          </div>
+        ) : visible.length > 0 ? (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[420px] text-left">
+            <table className="m-hide-2 w-full text-left sm:min-w-[520px]">
               <thead>
                 <tr className="border-b border-[#17261F]/15 text-sm text-[#17261F]/60">
                   <th className="px-4 py-3 font-medium">Customer</th>
                   <th className="px-4 py-3 font-medium">Phone</th>
                   <th className="px-4 py-3 text-right font-medium">Credit limit</th>
-                  <th className="px-4 py-3 text-right font-medium">Status</th>
+                  {!readOnly && <th className="px-4 py-3 text-right font-medium">Actions</th>}
                 </tr>
               </thead>
               <tbody>
-                {visible.map((c: any) => (
+                {visible.map(c => (
                   <tr key={c.id} className="border-b border-[#17261F]/10 last:border-b-0 hover:bg-[#F6F9F4]">
                     <td className="px-4 py-3.5 font-semibold">{c.name}</td>
-                    <td className="px-4 py-3.5 tabular-nums">{formatPhone(c.phone ?? null)}</td>
-                    <td className="font-display px-4 py-3.5 text-right text-base font-extrabold tabular-nums">
-                      ₹{Number(c.credit_limit).toLocaleString('en-IN')}
-                    </td>
-                    <td className="px-4 py-3.5 text-right">
-                      <span className="rounded bg-[#3E8E5A]/12 px-2.5 py-1 text-xs font-semibold text-[#25673D]">
-                        Active
-                      </span>
-                    </td>
+                    <td className="px-4 py-3.5 tabular-nums">{formatPhone(c.phone)}</td>
+                    <td className="font-display px-4 py-3.5 text-right text-base font-extrabold tabular-nums">{inr(c.credit_limit)}</td>
+                    {!readOnly && (
+                      <td className="px-4 py-3">
+                        <div className="flex justify-end gap-1">
+                          <button onClick={() => setEditing(c)} aria-label={`Edit ${c.name}`} className={`rounded p-2 text-[#17261F]/60 hover:bg-[#EAEFE7] hover:text-[#17261F] ${FOCUS}`}>
+                            <Pencil size={16} />
+                          </button>
+                          <button onClick={() => setDeleting(c)} aria-label={`Delete ${c.name}`} className={`rounded p-2 text-[#17261F]/60 hover:bg-red-50 hover:text-[#C8321E] ${FOCUS}`}>
+                            <Trash2 size={16} />
+                          </button>
+                        </div>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-
-          {visible.length === 0 && (
-            <div className="px-4 py-14 text-center">
-              {customers.length === 0 ? (
-                <>
-                  <p className="font-display text-xl font-semibold">No credit customers yet</p>
-                  <p className="mt-1 text-sm text-[#17261F]/60">Add a customer and set how much they can owe you.</p>
-                  {!readOnly && <button
-                    onClick={openModal}
-                    className={`mt-5 rounded-md bg-[#17261F] px-4 py-2 text-sm font-semibold text-[#EAEFE7] ${FOCUS}`}
-                  >
-                    Add customer
-                  </button>}
-                </>
-              ) : (
-                <>
-                  <p className="font-display text-xl font-semibold">Nobody named "{query}"</p>
-                  <p className="mt-1 text-sm text-[#17261F]/60">Check the spelling or try a shorter name.</p>
-                </>
-              )}
-            </div>
-          )}
-        </div>
+        ) : (
+          <div className="px-4 py-14 text-center">
+            {!term ? (
+              <>
+                <p className="font-display text-xl font-semibold">No credit customers yet</p>
+                <p className="mt-1 text-sm text-[#17261F]/60">Add a customer and set how much they can owe you.</p>
+              </>
+            ) : (
+              <>
+                <p className="font-display text-xl font-semibold">Nobody matches &ldquo;{term}&rdquo;</p>
+                <p className="mt-1 text-sm text-[#17261F]/60">Check the spelling or try fewer characters.</p>
+              </>
+            )}
+          </div>
+        )}
+        {list.error && <p role="alert" className="m-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{list.error}</p>}
+        {list.data && (
+          <Pagination page={list.page} pages={list.data.pages} onPage={list.setPage} busy={list.loading} label="Customers" />
+        )}
       </div>
 
-      {isModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#17261F]/55 p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="add-customer-title"
+      {editing && (
+        <CreditCustomerForm
+          customer={editing === 'new' ? null : editing}
+          onClose={() => setEditing(null)}
+          onSaved={async message => {
+            setEditing(null);
+            show('success', message);
+            await load();
+          }}
+        />
+      )}
+
+      {deleting && (
+        <Modal
+          title="Delete customer?"
+          onClose={() => !busy && setDeleting(null)}
+          footer={
+            <>
+              <button onClick={() => setDeleting(null)} disabled={busy} className={`flex-1 ${SECONDARY_BTN}`}>Cancel</button>
+              <button onClick={remove} disabled={busy} className={`flex-1 rounded-md bg-[#C8321E] px-4 py-2.5 font-semibold text-white hover:bg-[#A72816] disabled:opacity-50 ${FOCUS}`}>
+                {busy ? 'Deleting…' : 'Delete'}
+              </button>
+            </>
+          }
         >
-          <div className="modal-in w-full max-w-md overflow-hidden rounded-lg bg-white shadow-2xl">
-            <div className="flex items-center justify-between border-b border-[#17261F]/15 px-6 py-5">
-              <h2 id="add-customer-title" className="font-display text-2xl font-extrabold">
-                Add customer
-              </h2>
-              <button
-                onClick={closeModal}
-                aria-label="Close"
-                className={`rounded p-1 text-[#17261F]/60 hover:bg-[#EAEFE7] hover:text-[#17261F] ${FOCUS}`}
-              >
-                <X size={22} />
-              </button>
-            </div>
-
-            <form onSubmit={handleAddCustomer} className="space-y-5 p-6">
-              <div>
-                <label htmlFor="cu-name" className="mb-1.5 block text-sm font-semibold">Customer name</label>
-                <input
-                  id="cu-name"
-                  required
-                  type="text"
-                  value={name}
-                  onChange={e => setName(e.target.value)}
-                  className="w-full rounded-md border border-[#17261F]/25 px-3.5 py-2.5 outline-none focus:border-[#17261F] focus:ring-2 focus:ring-[#F2B705]"
-                />
-              </div>
-              <div>
-                <label htmlFor="cu-phone" className="mb-1.5 block text-sm font-semibold">
-                  Mobile number <span className="font-normal text-[#17261F]/55">(optional)</span>
-                </label>
-                <input
-                  id="cu-phone"
-                  type="tel"
-                  inputMode="numeric"
-                  value={phone}
-                  onChange={e => setPhone(e.target.value)}
-                  placeholder="98765 43210"
-                  className="w-full rounded-md border border-[#17261F]/25 px-3.5 py-2.5 tabular-nums outline-none focus:border-[#17261F] focus:ring-2 focus:ring-[#F2B705]"
-                />
-              </div>
-              <div>
-                <label htmlFor="cu-limit" className="mb-1.5 block text-sm font-semibold">Credit limit (₹)</label>
-                <input
-                  id="cu-limit"
-                  required
-                  type="number"
-                  min="1"
-                  step="any"
-                  value={creditLimit}
-                  onChange={e => setCreditLimit(e.target.value)}
-                  onKeyDown={e => {
-                    if (e.key === '-' || e.key === '+' || e.key === 'e' || e.key === 'E') e.preventDefault();
-                  }}
-                  className="w-full rounded-md border border-[#17261F]/25 px-3.5 py-2.5 tabular-nums outline-none focus:border-[#17261F] focus:ring-2 focus:ring-[#F2B705]"
-                />
-              </div>
-
-              {formError && (
-                <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
-                  {formError}
-                </p>
-              )}
-
-              <button
-                disabled={isLoading}
-                type="submit"
-                className={`w-full rounded-md bg-[#17261F] py-3 font-semibold text-[#EAEFE7] transition-colors hover:bg-[#25392F] disabled:opacity-60 ${FOCUS}`}
-              >
-                {isLoading ? 'Saving…' : 'Save customer'}
-              </button>
-            </form>
-          </div>
-        </div>
+          <p className="px-6 py-5 text-[#17261F]/80">
+            Delete <b>{deleting.name}</b>? Customers with bills or invoices are kept for your records and can&rsquo;t be deleted.
+          </p>
+        </Modal>
       )}
     </>
+  );
+}
+
+function CreditCustomerForm({ customer, onClose, onSaved }: {
+  customer: CreditCustomer | null;
+  onClose: () => void;
+  onSaved: (message: string) => void;
+}) {
+  const [name, setName] = useState(customer?.name ?? '');
+  const [creditLimit, setCreditLimit] = useState(customer ? String(customer.credit_limit) : '');
+  const [phone, setPhone] = useState(sanitizeMobile(customer?.phone ?? ''));
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    const limit = Number(creditLimit);
+    if (!Number.isFinite(limit) || limit <= 0) return setError('Credit limit must be a positive number.');
+    if (phone && !isValidMobile(phone)) return setError('Enter a valid 10-digit mobile number starting with 6–9, or leave it blank.');
+    const cleanPhone = phone || null;
+
+    setSaving(true);
+    try {
+      const res = await fetch(customer ? `/api/customers/${customer.id}` : '/api/customers', {
+        method: customer ? 'PUT' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ name: name.trim(), credit_limit: limit, phone: cleanPhone }),
+      });
+      if (res.ok) onSaved(customer ? `${name.trim()} was updated.` : `${name.trim()} was added.`);
+      else setError(await errorMessage(res, res.status === 403 ? 'You do not have permission to change customers.' : 'Could not save the customer.'));
+    } catch {
+      setError('Could not reach the server.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal title={customer ? 'Edit customer' : 'Add customer'} onClose={() => !saving && onClose()}>
+      <form onSubmit={submit} className="space-y-4 p-6">
+        <div>
+          <label htmlFor="cu-name" className="mb-1.5 block text-sm font-semibold">Customer name</label>
+          <input id="cu-name" required maxLength={200} value={name} onChange={e => setName(e.target.value)} className={INPUT} autoFocus />
+        </div>
+        <div>
+          <label htmlFor="cu-phone" className="mb-1.5 block text-sm font-semibold">
+            Mobile number <span className="font-normal text-[#17261F]/55">(optional)</span>
+          </label>
+          <PhoneInput id="cu-phone" value={phone} onChange={setPhone} />
+        </div>
+        <div>
+          <label htmlFor="cu-limit" className="mb-1.5 block text-sm font-semibold">Credit limit (₹)</label>
+          <input id="cu-limit" required type="number" min="1" step="any" value={creditLimit} onChange={e => setCreditLimit(e.target.value)} className={`${INPUT} tabular-nums`} />
+        </div>
+        {error && <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>}
+        <button type="submit" disabled={saving} className={`w-full ${PRIMARY_BTN}`}>{saving ? 'Saving…' : 'Save customer'}</button>
+      </form>
+    </Modal>
   );
 }

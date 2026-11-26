@@ -32,7 +32,6 @@ services:
       # Inside Compose the database is the "db" service, not the host's 127.0.0.1:5433.
       - DB_HOST=db
       - DB_PORT=5432
-      - AGENT_ENABLED=false
     depends_on:
       db:
         condition: service_healthy
@@ -41,6 +40,9 @@ services:
   # 4. Postgres Database
   db:
     image: postgres:15-alpine
+    # Come back by itself when Docker Desktop or the computer restarts; without it login fails with 503
+    # ("Database is unavailable") until the container is started by hand.
+    restart: unless-stopped
     ports:
       - "127.0.0.1:5433:5432"
     environment:

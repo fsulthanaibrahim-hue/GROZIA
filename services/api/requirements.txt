@@ -9,4 +9,6 @@ bcrypt
 faker
 python-dotenv
 alembic
-anthropic
+anthropic>=2.12,<3  # SDK 2.x: refusal fallbacks, structured outputs, httpx2
+reportlab
+openpyxl

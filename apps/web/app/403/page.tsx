@@ -30,7 +30,7 @@ export default function ForbiddenPage() {
         </p>
 
         <Link
-          href="/home"
+          href="/dashboard"
           className="mt-8 inline-block rounded-md bg-[#17261F] px-6 py-3 font-semibold text-[#EAEFE7] transition-colors hover:bg-[#25392F] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#17261F]"
         >
           Back to Dashboard

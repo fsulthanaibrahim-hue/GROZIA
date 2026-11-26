@@ -1,144 +1,213 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { X, Printer, ChevronDown, Receipt } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { X, Printer, ChevronDown, Receipt as ReceiptIcon, Download, Eye } from 'lucide-react';
 import {
-  Bill, CustomerSummary, PAYMENT_LABEL, inr, dateTime, dateOnly, formatPhone, getJSON,
+  Bill, CustomerSummary, PAYMENT_LABEL, inr, dateTime, dateOnly, formatPhone, downloadBillPdf, discountInputError, DISCOUNT_NEGATIVE,
 } from '@/lib/billing';
+import { PaperSelect, PrintPortal, Receipt, usePaperSize, useShopProfile } from '@/components/receipt';
+import { Pagination } from '@/components/pagination';
+import { usePagedList } from '@/lib/pagination';
+import { send } from '@/lib/accounts';
+import { canPrintBills } from '@/lib/permissions';
+import { useCurrentUser } from '@/lib/user-context';
 
 export const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#17261F]';
 export const INPUT =
   'w-full rounded-md border border-[#17261F]/25 bg-white px-3.5 py-2.5 outline-none focus:border-[#17261F] focus:ring-2 focus:ring-[#F2B705]';
 
+/**
+ * Rupee discount box. Never holds a negative or malformed amount: "-", "+" and "e" are blocked as they are typed,
+ * and a pasted or typed value that is not a valid amount is refused (the previous value stays) with a reason
+ * passed to onMessage. The parent shows the message and also checks the discount against the amount it reduces.
+ */
+export function DiscountInput({ value, onChange, onMessage, invalid, className = '', ...rest }: {
+  value: string;
+  onChange: (v: string) => void;
+  onMessage: (msg: string) => void;
+  invalid?: boolean;
+  className?: string;
+  id?: string;
+  'aria-label'?: string;
+  'aria-describedby'?: string;
+}) {
+  // A blocked key ("-", "+", "e") keeps its warning while the box has focus, even as valid digits follow,
+  // so typing "-5" shows why only "5" was taken. Leaving the box clears refusal messages.
+  const blocked = useRef('');
+  return (
+    <input
+      {...rest}
+      inputMode="decimal"
+      autoComplete="off"
+      value={value}
+      placeholder="0"
+      aria-invalid={invalid || undefined}
+      onKeyDown={e => {
+        if (e.key === '-' || e.key === '+' || e.key === 'e' || e.key === 'E') {
+          e.preventDefault();
+          blocked.current = e.key === '-' ? DISCOUNT_NEGATIVE : 'Discount must be a number, like 10 or 12.50';
+          onMessage(blocked.current);
+        }
+      }}
+      onChange={e => {
+        const raw = e.target.value.trim();
+        const error = discountInputError(raw);
+        onMessage(error ?? blocked.current);
+        if (!error) onChange(raw);
+      }}
+      onBlur={() => {
+        blocked.current = '';
+        onMessage('');
+      }}
+      className={`rounded-md border bg-white px-2 py-1 text-right tabular-nums text-[#17261F] outline-none focus:ring-2 focus:ring-[#F2B705] ${invalid ? 'border-[#C8321E]' : 'border-[#17261F]/20'} ${className}`}
+    />
+  );
+}
+
 export function Modal({
-  title, onClose, children, wide = false, footer,
+  title, onClose, children, size = 'md', footer, dismissible = true,
 }: {
   title: string;
   onClose: () => void;
   children: React.ReactNode;
-  wide?: boolean;
+  size?: 'md' | 'lg' | 'xl';
   footer?: React.ReactNode;
+  /** false: Escape and clicking outside do nothing (use for screens that must end with a button). */
+  dismissible?: boolean;
 }) {
   useEffect(() => {
+    if (!dismissible) return;
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, [onClose, dismissible]);
 
+  const width = size === 'xl' ? 'max-w-4xl' : size === 'lg' ? 'max-w-3xl' : 'max-w-md';
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#17261F]/55 p-4 print:static print:block print:bg-transparent print:p-0"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#17261F]/55 p-4"
       role="dialog"
       aria-modal="true"
       aria-label={title}
-      onMouseDown={e => e.target === e.currentTarget && onClose()}
+      onMouseDown={e => dismissible && e.target === e.currentTarget && onClose()}
     >
-      <div
-        className={`flex max-h-[90vh] w-full flex-col overflow-hidden rounded-lg bg-white text-[#17261F] shadow-2xl print:max-h-none print:shadow-none ${
-          wide ? 'max-w-3xl' : 'max-w-md'
-        }`}
-      >
-        <div className="flex items-center justify-between border-b border-[#17261F]/15 px-6 py-4 print:hidden">
+      <div className={`flex max-h-[92vh] w-full flex-col overflow-hidden rounded-lg bg-white text-[#17261F] shadow-2xl ${width}`}>
+        <div className="flex items-center justify-between border-b border-[#17261F]/15 px-6 py-4">
           <h2 className="font-display text-xl font-extrabold">{title}</h2>
-          <button onClick={onClose} aria-label="Close" className={`rounded p-1 text-[#17261F]/60 hover:bg-[#EAEFE7] hover:text-[#17261F] ${FOCUS}`}>
-            <X size={22} />
-          </button>
+          {dismissible && (
+            <button onClick={onClose} aria-label="Close" className={`rounded p-1 text-[#17261F]/60 hover:bg-[#EAEFE7] hover:text-[#17261F] ${FOCUS}`}>
+              <X size={22} />
+            </button>
+          )}
         </div>
-        <div className="overflow-y-auto print:overflow-visible">{children}</div>
-        {footer && <div className="flex gap-3 border-t border-[#17261F]/15 px-6 py-4 print:hidden">{footer}</div>}
+        <div className="overflow-y-auto">{children}</div>
+        {footer && <div className="flex flex-wrap gap-3 border-t border-[#17261F]/15 px-6 py-4">{footer}</div>}
       </div>
     </div>
   );
 }
 
-/** Printable receipt. Printing hides everything on the page except the receipt. */
-export function BillReceipt({ bill }: { bill: Bill }) {
-  return (
-    <div className="bill-receipt px-6 py-5 text-sm">
-      <style>{`
-        @media print {
-          body * { visibility: hidden; }
-          .bill-receipt, .bill-receipt * { visibility: visible; }
-          .bill-receipt { position: absolute; inset: 0 auto auto 0; width: 80mm; padding: 0; font-size: 11px; }
-        }
-      `}</style>
-      <div className="text-center">
-        <p className="font-display text-2xl font-extrabold">Grozia</p>
-        <p className="text-xs text-[#17261F]/60">Tax invoice</p>
-      </div>
-      <dl className="mt-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-0.5 text-xs">
-        <dt className="text-[#17261F]/60">Bill no.</dt><dd className="text-right font-semibold tabular-nums">{bill.bill_number}</dd>
-        <dt className="text-[#17261F]/60">Date</dt><dd className="text-right tabular-nums">{dateTime(bill.created_at)}</dd>
-        {bill.customer && (
-          <>
-            <dt className="text-[#17261F]/60">Customer</dt><dd className="text-right">{bill.customer.name}</dd>
-            <dt className="text-[#17261F]/60">Phone</dt><dd className="text-right tabular-nums">{formatPhone(bill.customer.phone)}</dd>
-          </>
-        )}
-        <dt className="text-[#17261F]/60">Cashier</dt><dd className="truncate text-right">{bill.cashier}</dd>
-      </dl>
+export const SECONDARY_BTN =
+  `flex items-center justify-center gap-2 rounded-md border border-[#17261F]/25 px-4 py-2.5 font-semibold hover:bg-[#EAEFE7] disabled:opacity-50 ${FOCUS}`;
+export const PRIMARY_BTN =
+  `flex items-center justify-center gap-2 rounded-md bg-[#17261F] px-4 py-2.5 font-semibold text-[#EAEFE7] hover:bg-[#25392F] disabled:opacity-50 ${FOCUS}`;
 
-      <table className="mt-4 w-full border-y border-dashed border-[#17261F]/30 text-left">
-        <thead>
-          <tr className="text-xs text-[#17261F]/60">
-            <th className="py-2 font-medium">Item</th>
-            <th className="py-2 text-right font-medium">Qty</th>
-            <th className="py-2 text-right font-medium">Rate</th>
-            <th className="py-2 text-right font-medium">Amount</th>
-          </tr>
-        </thead>
-        <tbody>
-          {bill.items.map((i, idx) => (
-            <tr key={idx} className="align-top">
-              <td className="py-1 pr-2">
-                {i.name}
-                {i.discount > 0 && <div className="text-xs text-[#25673D]">Discount −{inr(i.discount)}</div>}
-              </td>
-              <td className="py-1 text-right tabular-nums">{i.quantity}</td>
-              <td className="py-1 text-right tabular-nums">{inr(i.unit_price)}</td>
-              <td className="py-1 text-right font-medium tabular-nums">{inr(i.line_total)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+/**
+ * A saved bill: receipt preview, paper size, Print/Reprint and Download PDF.
+ * Everything here reads the bill; nothing changes totals or stock.
+ * Printing is for cashiers only: other roles see the same bill with no print, PDF or paper controls, and the
+ * hidden print area holds a notice instead of the receipt, so the browser's own Print can't output the bill.
+ */
+export function BillModal({
+  bill, onClose, reprint = false, title, header, extraActions, dismissible = true, onPrinted, printAutoFocus = false,
+  printPrimary,
+}: {
+  bill: Bill;
+  onClose: () => void;
+  /** Opened from history: prints as "Duplicate" and the button says Reprint. */
+  reprint?: boolean;
+  title?: string;
+  header?: React.ReactNode;
+  extraActions?: React.ReactNode;
+  dismissible?: boolean;
+  onPrinted?: () => void;
+  printAutoFocus?: boolean;
+  /** Style Print as the main action (default: when there are no extra actions). */
+  printPrimary?: boolean;
+}) {
+  const shop = useShopProfile();
+  const [paper, setPaper] = usePaperSize();
+  const [pdfBusy, setPdfBusy] = useState(false);
+  const [printBusy, setPrintBusy] = useState(false);
+  const [error, setError] = useState('');
+  const canPrint = canPrintBills(useCurrentUser()?.role);
 
-      <dl className="mt-3 grid grid-cols-[1fr_auto] gap-y-1 tabular-nums">
-        <dt className="text-[#17261F]/60">Subtotal ({bill.item_count} {bill.item_count === 1 ? 'item' : 'items'})</dt>
-        <dd className="text-right">{inr(bill.subtotal)}</dd>
-        {bill.discount_total > 0 && (
-          <>
-            <dt className="text-[#17261F]/60">Discount</dt>
-            <dd className="text-right text-[#25673D]">−{inr(bill.discount_total)}</dd>
-          </>
-        )}
-        <dt className="font-display mt-1 border-t border-[#17261F]/20 pt-2 text-lg font-extrabold">Total</dt>
-        <dd className="font-display mt-1 border-t border-[#17261F]/20 pt-2 text-right text-lg font-extrabold">{inr(bill.total)}</dd>
-        <dt className="text-[#17261F]/60">Paid by</dt>
-        <dd className="text-right">{PAYMENT_LABEL[bill.payment_method]}</dd>
-      </dl>
-      <p className="mt-5 text-center text-xs text-[#17261F]/60">Thank you for shopping with us!</p>
-    </div>
-  );
-}
+  // The server checks the role (and records the print) before the print dialog opens.
+  const print = async () => {
+    setPrintBusy(true);
+    setError('');
+    const r = await send(`/api/bills/${bill.id}/print`, 'POST', { copy: reprint ? 'duplicate' : 'original', paper });
+    setPrintBusy(false);
+    if (r.ok) window.print();
+    else setError(r.error);
+  };
 
-export function BillModal({ bill, onClose, extraActions }: { bill: Bill; onClose: () => void; extraActions?: React.ReactNode }) {
+  useEffect(() => {
+    if (!onPrinted) return;
+    window.addEventListener('afterprint', onPrinted);
+    return () => window.removeEventListener('afterprint', onPrinted);
+  }, [onPrinted]);
+
+  const download = async () => {
+    setPdfBusy(true);
+    setError('');
+    try {
+      await downloadBillPdf(bill, paper, reprint);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not create the PDF.');
+    } finally {
+      setPdfBusy(false);
+    }
+  };
+
   return (
     <Modal
-      title={`Bill ${bill.bill_number}`}
+      title={title ?? `Bill ${bill.bill_number}`}
       onClose={onClose}
-      footer={
+      size={paper === 'a4' ? 'xl' : 'md'}
+      dismissible={dismissible}
+      footer={canPrint ? (
         <>
-          <button
-            onClick={() => window.print()}
-            className={`flex flex-1 items-center justify-center gap-2 rounded-md border border-[#17261F]/25 py-2.5 font-semibold hover:bg-[#EAEFE7] ${FOCUS}`}
-          >
-            <Printer size={18} /> Print
+          <button autoFocus={printAutoFocus} onClick={print} disabled={printBusy} className={`flex-1 ${(printPrimary ?? !extraActions) ? PRIMARY_BTN : SECONDARY_BTN}`}>
+            <Printer size={18} /> {printBusy ? 'Preparing…' : reprint ? 'Reprint' : 'Print bill'}
+          </button>
+          <button onClick={download} disabled={pdfBusy} className={`flex-1 ${SECONDARY_BTN}`}>
+            <Download size={18} /> {pdfBusy ? 'Preparing…' : 'Download PDF'}
           </button>
           {extraActions}
         </>
-      }
+      ) : (extraActions ?? (dismissible ? <button onClick={onClose} className={`flex-1 ${SECONDARY_BTN}`}>Close</button> : undefined))}
     >
-      <BillReceipt bill={bill} />
+      {header}
+      {canPrint && (
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#17261F]/10 px-6 py-3">
+          <PaperSelect value={paper} onChange={setPaper} />
+          {reprint && <span className="rounded bg-[#F2B705]/30 px-2 py-0.5 text-xs font-semibold text-[#5C4500]">Prints as DUPLICATE</span>}
+        </div>
+      )}
+      {error && <p role="alert" className="mx-6 mt-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>}
+      <div className="bg-[#EAEFE7] p-4 sm:p-6">
+        <div className={`mx-auto overflow-x-auto bg-white shadow-sm ${paper === 'a4' ? 'p-6' : 'w-fit'}`}>
+          <Receipt bill={bill} shop={shop} paper={paper} duplicate={reprint} />
+        </div>
+      </div>
+      <PrintPortal paper={paper}>
+        {canPrint ? <Receipt bill={bill} shop={shop} paper={paper} duplicate={reprint} /> : (
+          <p style={{ font: '14px system-ui, sans-serif', padding: '24px' }}>
+            Bill {bill.bill_number}: printing is restricted to cashiers. Ask a cashier to print this bill.
+          </p>
+        )}
+      </PrintPortal>
     </Modal>
   );
 }
@@ -164,6 +233,7 @@ export function StatGrid({ customer }: { customer: CustomerSummary }) {
 /** One bill as an expandable row: summary line, then the purchased items. */
 export function BillRow({ bill, onOpen }: { bill: Bill; onOpen: (b: Bill) => void }) {
   const [open, setOpen] = useState(false);
+  const canPrint = canPrintBills(useCurrentUser()?.role);
   return (
     <li className="border-b border-[#17261F]/10 last:border-b-0">
       <button
@@ -199,7 +269,7 @@ export function BillRow({ bill, onOpen }: { bill: Bill; onOpen: (b: Bill) => voi
             <p className="mt-1 text-right text-xs text-[#25673D]">Discount −{inr(bill.discount_total)}</p>
           )}
           <button onClick={() => onOpen(bill)} className={`mt-2 inline-flex items-center gap-1.5 text-sm font-semibold underline-offset-2 hover:underline ${FOCUS}`}>
-            <Receipt size={14} /> View receipt
+            {canPrint ? <><ReceiptIcon size={14} /> View / reprint</> : <><Eye size={14} /> View bill</>}
           </button>
         </div>
       )}
@@ -209,22 +279,16 @@ export function BillRow({ bill, onOpen }: { bill: Bill; onOpen: (b: Bill) => voi
 
 /** Full purchase history of one customer, loaded from the API. */
 export function CustomerHistoryModal({ customerId, onClose }: { customerId: number; onClose: () => void }) {
-  const [data, setData] = useState<{ customer: CustomerSummary; bills: Bill[] } | null>(null);
-  const [error, setError] = useState('');
   const [receipt, setReceipt] = useState<Bill | null>(null);
+  const list = usePagedList<Bill, { customer: CustomerSummary }>(String(customerId), (page, size) =>
+    `/api/customers/${customerId}/history?page=${page}&page_size=${size}`);
+  const data = list.data;
+  const error = list.error;
 
-  useEffect(() => {
-    const ctrl = new AbortController();
-    getJSON<{ customer: CustomerSummary; bills: Bill[] }>(`/api/customers/${customerId}/history`, ctrl.signal)
-      .then(d => d && setData(d))
-      .catch(e => e.name !== 'AbortError' && setError(e.message));
-    return () => ctrl.abort();
-  }, [customerId]);
-
-  if (receipt) return <BillModal bill={receipt} onClose={() => setReceipt(null)} />;
+  if (receipt) return <BillModal bill={receipt} reprint onClose={() => setReceipt(null)} />;
 
   return (
-    <Modal title={data ? data.customer.name : 'Customer history'} onClose={onClose} wide>
+    <Modal title={data ? data.customer.name : 'Customer history'} onClose={onClose} size="lg">
       {!data && !error && <p className="px-6 py-10 text-center text-[#17261F]/60">Loading history…</p>}
       {error && <p role="alert" className="m-6 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>}
       {data && (
@@ -236,12 +300,13 @@ export function CustomerHistoryModal({ customerId, onClose }: { customerId: numb
           <StatGrid customer={data.customer} />
           <section>
             <h3 className="mb-2 text-sm font-semibold text-[#17261F]/70">Billing history</h3>
-            {data.bills.length === 0 ? (
+            {data.items.length === 0 ? (
               <p className="rounded-lg border border-[#17261F]/15 px-4 py-8 text-center text-sm text-[#17261F]/60">No bills yet.</p>
             ) : (
-              <ul className="overflow-hidden rounded-lg border border-[#17261F]/15">
-                {data.bills.map(b => <BillRow key={b.id} bill={b} onOpen={setReceipt} />)}
-              </ul>
+              <div className="overflow-hidden rounded-lg border border-[#17261F]/15">
+                <ul>{data.items.map(b => <BillRow key={b.id} bill={b} onOpen={setReceipt} />)}</ul>
+                <Pagination page={list.page} pages={data.pages} onPage={list.setPage} busy={list.loading} label="Bills" />
+              </div>
             )}
           </section>
         </div>
