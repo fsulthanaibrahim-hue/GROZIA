@@ -1,4 +1,4 @@
-/** Types and labels for stock tracking and the AI Inventory Assistant (services/api/stock.py, inventory_data.py). */
+/** Types and labels for stock tracking, batches and expiry (services/api/stock.py, batches.py). */
 
 export type StockStatus = 'not_recorded' | 'out' | 'low' | 'ok';
 
@@ -10,72 +10,90 @@ export const STOCK_STATUS: Record<StockStatus, { label: string; className: strin
 };
 
 export type Movement = {
-  id: number; type: 'count' | 'received' | 'adjustment' | 'sale' | 'return'; label: string; change: number; quantity_after: number;
+  id: number; type: 'count' | 'received' | 'adjustment' | 'sale' | 'return' | 'cancellation' | 'transfer_out' | 'transfer_in'; label: string;
+  change: number; quantity_after: number;  // quantity_after: at this entry's location
   reason: string | null; reference: string | null; bill_id: number | null; return_request_id: number | null; by: string | null; created_at: string;
+  location?: string; location_id?: number; transfer_id?: number | null;
 };
 
 export const MOVEMENT_TONE = (change: number) => (change > 0 ? 'text-[#0E6B48]' : change < 0 ? 'text-[#9E2414]' : 'text-[#17261F]/60');
 
-export type Risk = 'critical' | 'high' | 'medium' | 'low';
-export const RISK: Record<Risk, { label: string; className: string }> = {
-  critical: { label: 'Critical', className: 'bg-[#C8321E] text-white' },
-  high: { label: 'High', className: 'bg-[#C8321E]/12 text-[#9E2414]' },
-  medium: { label: 'Medium', className: 'bg-[#F2B705]/25 text-[#6B4E00]' },
-  low: { label: 'Low', className: 'bg-[#1baf7a]/12 text-[#0E6B48]' },
+/* ------------------------------------------------------------------ batches and expiry (services/api/batches.py) */
+
+export type ExpiryStatus = 'expired' | 'expiring_today' | 'expiring_soon' | 'valid' | 'no_expiry' | 'depleted';
+
+export const EXPIRY: Record<ExpiryStatus, { label: string; className: string }> = {
+  expired: { label: 'Expired', className: 'bg-[#C8321E] text-white' },
+  expiring_today: { label: 'Expires today', className: 'bg-[#C8321E]/12 text-[#9E2414]' },
+  expiring_soon: { label: 'Expiring soon', className: 'bg-[#F2B705]/25 text-[#6B4E00]' },
+  valid: { label: 'Valid', className: 'bg-[#1baf7a]/12 text-[#0E6B48]' },
+  no_expiry: { label: 'No expiry date', className: 'bg-slate-100 text-slate-700' },
+  depleted: { label: 'Used up', className: 'bg-slate-100 text-slate-500' },
 };
 
-export type Confidence = 'high' | 'medium' | 'low' | 'insufficient';
-export const CONFIDENCE: Record<Confidence, string> = { high: 'High', medium: 'Medium', low: 'Low', insufficient: 'Not enough data' };
-
-export type Trend = 'increasing' | 'decreasing' | 'stable' | 'insufficient';
-export const TREND_LABEL: Record<Trend, string> = { increasing: 'Increasing', decreasing: 'Decreasing', stable: 'Stable', insufficient: 'Not enough data' };
-
-export const WINDOWS = [30, 60, 90] as const;
-export type Window = (typeof WINDOWS)[number];
-
-type Base = { product_id: number; name: string; category: string; stock: number | null; reorder_level: number };
-
-export type Health = {
-  total_products: number; out_of_stock: number; low_stock: number; sufficient: number; excess: number; not_recorded: number;
-  declining_demand: number; forecast_available: number; today: string; window_days: number; date_from: string; date_to: string;
-  first_sale_in_shop: string | null; shop_history_days: number;
+export type Batch = {
+  id: number; batch_number: string;
+  product: { id: number; name: string; category: string; barcode: string | null; is_active: boolean; unit?: string };
+  manufactured_on: string | null; expires_on: string | null; days_to_expiry: number | null;
+  received_quantity: number; remaining_quantity: number; received_on: string; status: ExpiryStatus; status_label: string;
+  location_id?: number; location?: 'Store' | 'Godown';
 };
 
-export type ForecastTotals = {
-  products_forecast: number; products_unavailable: number; units_next_7_days: number; units_next_30_days: number;
-  increasing: number; decreasing: number; stable: number;
+type Count = { batches: number; units: number };
+export type ExpirySummary = {
+  expired: Count; expiring_today: Count; expiring_soon: Count; valid: Count; no_expiry: Count;
+  unbatched_units: number; as_of: string; soon_days: number;
 };
 
-export type Overview = {
-  health: Health; forecast_totals: ForecastTotals; data_notes: string[]; method: Record<string, string>; categories: string[];
-  category: string | null; ai: { configured: boolean; model: string };
+export type ProductExpiry = {
+  next_expiry: string | null; expiry_status: ExpiryStatus; batches_recorded: number; batches_in_stock: number; units_in_batches: number;
+  units_expired: number; units_expiring_7_days: number; has_expired_stock: boolean;
 };
 
-export type StockoutRow = Base & {
-  average_daily_sales: number | null; days_until_stockout: number | null; stockout_date: string | null; risk: Risk | null;
-  lead_time_days: number; lead_time_assumed: boolean; confidence: Confidence; reason: string;
-};
+/** Today's date in the shop's time zone (IST) as YYYY-MM-DD, for date inputs and checks. */
+export function todayIST(): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+}
 
-export type ReorderRow = Base & {
-  average_daily_demand: number | null; suggested_quantity: number | null; reorder_point: number; safety_stock: number | null;
-  lead_time_days: number; lead_time_assumed: boolean; coverage_after_days: number | null; confidence: Confidence;
-  completeness: 'complete' | 'assumed_lead_time' | 'incomplete'; reason: string; assumptions: string[]; risk: Risk | null;
-};
+/** "12 Dec 2026" from an ISO date (no time zone shift). */
+export function shortDate(iso: string | null): string {
+  if (!iso) return '—';
+  const [y, m, d] = iso.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' });
+}
 
-export type SlowRow = Base & {
-  units_sold: number; average_daily_sales: number | null; analysis_days: number; window_days: number; last_sold: string | null;
-  days_since_last_sale: number | null; flags: ('no_sales' | 'very_low_sales' | 'excess_stock' | 'dead_stock_risk')[]; reason: string;
-};
+export const DATE_ORDER_ERROR = 'Expiry date must be later than manufacturing date.';
 
-export const SLOW_FLAG: Record<SlowRow['flags'][number], string> = {
-  no_sales: 'No sales', very_low_sales: 'Very low sales', excess_stock: 'Excess stock', dead_stock_risk: 'Dead-stock risk',
-};
+/** A YYYY-MM-DD date moved by n days (no time zone shift). */
+function shiftDay(iso: string, n: number): string {
+  const [y, m, d] = iso.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
+}
 
-export type ForecastRow = Base & {
-  units_sold: number; observed_days: number; selling_days: number; average_daily_demand: number | null;
-  forecast_7_days: number | null; forecast_30_days: number | null; recent_daily: number | null; earlier_daily: number | null;
-  trend: Trend; confidence: Confidence; note: string | null;
-};
+/** Earliest allowed expiry: the day after the manufacturing date, and not before `notBefore` (e.g. today for deliveries). */
+export function expiryMin(manufactured: string, notBefore = ''): string | undefined {
+  const after = manufactured ? shiftDay(manufactured, 1) : '';
+  return (after > notBefore ? after : notBefore) || undefined;
+}
 
-export const units = (n: number | null | undefined, digits = 1) =>
-  n === null || n === undefined ? '—' : n.toLocaleString('en-IN', { maximumFractionDigits: digits });
+/** Latest allowed manufacturing date: today, and the day before the expiry date. */
+export function manufacturedMax(expires: string): string {
+  const today = todayIST();
+  if (!expires) return today;
+  const before = shiftDay(expires, -1);
+  return before < today ? before : today;
+}
+
+/** Expiry must be strictly later than manufacturing (only when both are given; either may be left empty). */
+export function dateOrderError(manufactured: string, expires: string): string {
+  return manufactured && expires && expires <= manufactured ? DATE_ORDER_ERROR : '';
+}
+
+/** Client-side date checks matching the API (the API checks again). */
+export function batchDateError(manufactured: string, expires: string, allowPastExpiry: boolean): string {
+  const today = todayIST();
+  if (manufactured && manufactured > today) return 'The manufacturing date cannot be in the future.';
+  if (dateOrderError(manufactured, expires)) return DATE_ORDER_ERROR;
+  if (expires && !allowPastExpiry && expires < today) return 'This expiry date has already passed: expired goods should not be received into stock.';
+  return '';
+}

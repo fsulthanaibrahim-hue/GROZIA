@@ -3,6 +3,7 @@
 import { Sparkles } from 'lucide-react';
 import { AssistantChat } from '@/components/assistant-chat';
 import { ASSISTANT_API, ASSISTANT_FOOTNOTE, ASSISTANT_GREETING, ASSISTANT_PLACEHOLDER } from '@/lib/assistant';
+import { HeadingIcon } from '@/components/ui';
 
 /** The GROZIA AI Assistant on its own page: one chat for every module, limited to what this user may see. */
 export default function AssistantPage() {
@@ -10,7 +11,7 @@ export default function AssistantPage() {
     <div className="mx-auto max-w-7xl space-y-4">
       <div>
         <h1 className="font-display flex items-center gap-3 text-3xl font-extrabold tracking-tight sm:text-4xl">
-          <Sparkles className="text-[#B38600]" size={30} aria-hidden="true" /> AI Assistant
+          <HeadingIcon icon={Sparkles} /> AI Assistant
         </h1>
         <p className="mt-1 text-sm text-[#17261F]/65">
           Ask about sales, billing, products, stock, customers, accounts, alerts, complaints and returns. Answers follow your access.

@@ -1,24 +1,40 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
-import { Bell, CheckCheck } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, useTransition } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
+import { Bell, CheckCheck, Loader2 } from 'lucide-react';
 import { dateTime, fetchShared } from '@/lib/billing';
 import { hardRedirect } from '@/lib/navigation';
 
 type Note = { id: number; kind: string; title: string; body: string | null; link: string | null; priority: string; created_at: string; read: boolean };
-// GROZIA has no push channel, so one light background check is needed to learn about notifications from other users.
-const CHECK_EVERY_MS = 60_000;   // while the tab is visible; paused when it is hidden
-const STALE_AFTER_MS = 60_000;   // returning to the tab re-checks only if the last check is older than this
-const DEDUPE_MS = 2_000;         // calls this close together (e.g. React dev double-mount) share one request
+// GROZIA has no push channel, so a light background check is needed to learn about notifications from other users.
+const CHECK_EVERY_MS = 120_000;  // while someone is using the page (visible tab, recent input)
+const IDLE_AFTER_MS = 5 * 60_000; // no mouse/keyboard/touch/scroll for this long: stop checking until they are back
+const DEDUPE_MS = 2_000;          // calls this close together (e.g. React dev double-mount) share one request
+const ACTION_SETTLE_MS = 250;     // several 'grozia:notifications' events in a row (one user action) -> one request
+const SHARED_KEY = 'grozia:unread'; // the latest count, shared by every open GROZIA tab (one request for all of them)
+const FRESH_MS = CHECK_EVERY_MS / 2; // a result another tab got this recently is used instead of asking again
+
+type Shared = { t: number; count: number; urgent: number };
+const readShared = (): Shared | null => {
+  try { const v = JSON.parse(localStorage.getItem(SHARED_KEY) || 'null'); return v && typeof v.t === 'number' ? v : null; } catch { return null; }
+};
+const writeShared = (v: Shared) => { try { localStorage.setItem(SHARED_KEY, JSON.stringify(v)); } catch { /* private mode: fine */ } };
 
 /**
- * Header bell: the unread count is fetched only when needed - on load, right after the user's own actions
- * (window event 'grozia:notifications'), on returning to a tab whose count is stale, and once a minute while visible.
- * When the count changes it announces 'grozia:notifications-changed' so open lists (Alerts) refresh only then.
+ * Header bell - the only place that asks for the unread count (it lives in the dashboard layout, so moving between
+ * pages does not remount it). The count is fetched on load, right after the user's own actions (window event
+ * 'grozia:notifications', bursts merged into one request), and otherwise every 2 minutes - but only while the tab is
+ * visible AND the user has been active in the last 5 minutes. Open tabs share one result (localStorage), so a second
+ * tab does not ask again. When the count changes it announces 'grozia:notifications-changed' so open lists refresh.
  */
 export function NotificationBell() {
   const router = useRouter();
+  const pathname = usePathname();
+  // Opening a notification: the list stays open on that item ("Opening…") until the new page has arrived, then the
+  // page change closes it. One at a time, so a second click cannot start a second navigation.
+  const [navigating, startNavigation] = useTransition();
+  const [openingId, setOpeningId] = useState<number | null>(null);
   const [count, setCount] = useState(0);
   const [urgent, setUrgent] = useState(0);
   const [open, setOpen] = useState(false);
@@ -27,53 +43,96 @@ export function NotificationBell() {
   const lastCheck = useRef(0);
   const inFlight = useRef(false);
   const lastCount = useRef<number | null>(null);
+  // Set by the effect below: (re)starts the timer for the regular check, one interval from now.
+  const scheduleNext = useRef<() => void>(() => {});
 
-  /** `force`: the user just changed something, so always ask; otherwise skip if we asked a moment ago. */
+  const apply = useCallback((d: { count: number; urgent: number }) => {
+    setCount(d.count);
+    setUrgent(d.urgent);
+    if (lastCount.current !== null && lastCount.current !== d.count) window.dispatchEvent(new Event('grozia:notifications-changed'));
+    lastCount.current = d.count;
+  }, []);
+
+  /** `force`: the user just changed something, so always ask; otherwise use a fresh result from any tab if there is one. */
   const refreshCount = useCallback(async (force = false) => {
     const now = Date.now();
+    scheduleNext.current();  // the regular check is always one interval after the latest one, whatever triggered it
     if (inFlight.current || (!force && now - lastCheck.current < DEDUPE_MS)) return;
+    const shared = readShared();
+    if (!force && shared && now - shared.t < FRESH_MS) {  // another tab asked moments ago (tabs fire together)
+      lastCheck.current = shared.t;
+      apply(shared);
+      return;
+    }
     inFlight.current = true;
     lastCheck.current = now;
     try {
       const r = await fetchShared('/api/notifications/unread-count');
       if (r.status === 401) {
-        // Signed out or the session expired: stop polling and go to the login page (as every other request does),
-        // instead of asking again every minute with a dead session.
+        // Signed out or the session expired: stop checking and go to the login page (as every other request does).
         hardRedirect('/login');
         return;
       }
       if (r.ok) {
         const d = r.data as { count: number; urgent: number };
-        setCount(d.count);
-        setUrgent(d.urgent);
-        if (lastCount.current !== null && lastCount.current !== d.count) {
-          window.dispatchEvent(new Event('grozia:notifications-changed'));
-        }
-        lastCount.current = d.count;
+        writeShared({ t: Date.now(), count: d.count, urgent: d.urgent });
+        apply(d);
       }
     } catch {
       /* offline or API restarting: the next check will catch up */
     } finally {
       inFlight.current = false;
     }
-  }, []);
+  }, [apply]);
 
   useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let active = true;
+    let lastInput = Date.now();
+    const idle = () => Date.now() - lastInput > IDLE_AFTER_MS;
+    const schedule = () => {
+      clearTimeout(timer);
+      if (!active) return;  // unmounted: never reschedule
+      timer = setTimeout(() => {
+        // Hidden tab or nobody at the screen: no request. Activity or returning to the tab checks again (if stale).
+        if (document.visibilityState === 'visible' && !idle()) refreshCount();
+      }, CHECK_EVERY_MS);
+    };
+    scheduleNext.current = schedule;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- reading an external system (the server's unread count)
     refreshCount();
-    const t = setInterval(() => { if (document.visibilityState === 'visible') refreshCount(); }, CHECK_EVERY_MS);
-    const onVisible = () => {
-      if (document.visibilityState === 'visible' && Date.now() - lastCheck.current > STALE_AFTER_MS) refreshCount();
+    const stale = () => Date.now() - lastCheck.current > CHECK_EVERY_MS;
+    const onVisible = () => { if (document.visibilityState === 'visible' && stale()) refreshCount(); };
+    const onInput = () => {
+      const wasIdle = idle();
+      lastInput = Date.now();
+      if (wasIdle && stale()) refreshCount();  // back at the screen after a break: catch up once, then the timer resumes
     };
-    const onAction = () => refreshCount(true); // e.g. an alert was opened or a notification read
+    const onOtherTab = (e: StorageEvent) => {  // another tab fetched the count: show it here too, no request
+      if (e.key !== SHARED_KEY || !e.newValue) return;
+      try { const v = JSON.parse(e.newValue) as Shared; lastCheck.current = v.t; apply(v); schedule(); } catch { /* ignore */ }
+    };
+    let settle: ReturnType<typeof setTimeout> | undefined;
+    const onAction = () => {  // e.g. an alert was opened or a notification read; a burst of events -> one request
+      clearTimeout(settle);
+      settle = setTimeout(() => refreshCount(true), ACTION_SETTLE_MS);
+    };
+    const inputs = ['pointerdown', 'keydown', 'wheel', 'touchstart'] as const;
+    inputs.forEach(ev => window.addEventListener(ev, onInput, { passive: true }));
     document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('storage', onOtherTab);
     window.addEventListener('grozia:notifications', onAction);
     return () => {
-      clearInterval(t);
+      active = false;
+      scheduleNext.current = () => {};
+      clearTimeout(timer);
+      clearTimeout(settle);
+      inputs.forEach(ev => window.removeEventListener(ev, onInput));
       document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('storage', onOtherTab);
       window.removeEventListener('grozia:notifications', onAction);
     };
-  }, [refreshCount]);
+  }, [refreshCount, apply]);
 
   useEffect(() => {
     if (!open) return;
@@ -101,13 +160,31 @@ export function NotificationBell() {
     }
   };
 
-  const openNote = async (n: Note) => {
-    if (!n.read) {
-      await fetch(`/api/notifications/${n.id}/read`, { method: 'POST', credentials: 'include' }).catch(() => {});
-      refreshCount(true);
-    }
+  // Any page change (a notification link, the sidebar, the browser back button) closes the list.
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- navigating closes the dropdown
     setOpen(false);
-    if (n.link) router.push(n.link);
+    setOpeningId(null);
+  }, [pathname]);
+  // A navigation that ended without a page change (rare) must not leave the item stuck on "Opening…".
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- clearing the pending marker when the transition ends
+    if (!navigating) setOpeningId(null);
+  }, [navigating]);
+
+  /** Mark read, then open the notification's page in the main content area (the server picks a page this user can
+   *  open, or none). Without a page the list stays open and the item just shows as read. */
+  const openNote = (n: Note) => {
+    if (openingId !== null || navigating) return;
+    if (!n.read) {  // in the background: navigation does not wait for it
+      setNotes(ns => (ns ?? []).map(x => (x.id === n.id ? { ...x, read: true } : x)));
+      fetch(`/api/notifications/${n.id}/read`, { method: 'POST', credentials: 'include', keepalive: true })
+        .catch(() => {}).finally(() => refreshCount(true));
+    }
+    if (!n.link) return;                       // nothing this user can open: stays in the list, now read
+    if (n.link === pathname) { setOpen(false); return; }  // already on that page
+    setOpeningId(n.id);
+    startNavigation(() => router.push(n.link!));
   };
 
   const readAll = async () => {
@@ -149,12 +226,19 @@ export function NotificationBell() {
             ) : (
               notes.map(n => (
                 <li key={n.id} className="border-b border-[#17261F]/8 last:border-b-0">
-                  <button onClick={() => openNote(n)} className={`flex w-full gap-3 px-4 py-3 text-left hover:bg-[#F6F9F4] ${n.read ? '' : 'bg-[#F2B705]/8'}`}>
+                  <button onClick={() => openNote(n)} disabled={openingId !== null && openingId !== n.id} aria-busy={openingId === n.id}
+                    className={`flex w-full gap-3 px-4 py-3 text-left hover:bg-[#F6F9F4] disabled:opacity-60 ${n.read ? '' : 'bg-[#F2B705]/8'}`}>
                     <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${n.read ? 'bg-transparent' : n.priority === 'high' || n.priority === 'urgent' ? 'bg-[#C8321E]' : 'bg-[#17261F]'}`} aria-hidden="true" />
                     <span className="min-w-0">
                       <span className={`block text-sm ${n.read ? '' : 'font-semibold'}`}>{n.title}</span>
                       {n.body && <span className="mt-0.5 block line-clamp-2 text-xs text-[#17261F]/65">{n.body}</span>}
                       <span className="mt-0.5 block text-[11px] text-[#17261F]/50">{dateTime(n.created_at)}{!n.read && <span className="sr-only"> (unread)</span>}</span>
+                      {!n.link && <span className="mt-0.5 block text-[11px] italic text-[#17261F]/45">Nothing to open for your role</span>}
+                      {openingId === n.id && (
+                        <span role="status" className="mt-1 flex items-center gap-1.5 text-[11px] font-semibold text-[#1F7A4D]">
+                          <Loader2 size={12} className="animate-spin" aria-hidden="true" /> Opening…
+                        </span>
+                      )}
                     </span>
                   </button>
                 </li>

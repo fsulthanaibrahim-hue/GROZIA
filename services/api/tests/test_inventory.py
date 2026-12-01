@@ -9,10 +9,10 @@ import anthropic
 import httpx2 as httpx
 import pytest
 
-import ai
-import finance
-import inventory_data as inv
-import models
+from app.services import ai
+from app.services import finance
+from app.services import inventory_data as inv
+from app import models
 from tests import fake_claude as fc
 
 TODAY = finance.today_ist()
@@ -268,11 +268,15 @@ def test_sales_and_refunded_returns_move_stock(db, login):
     rows, _ = inv.analyse(db, 30, today=TODAY)
     assert next(r for r in rows if r.name == "Milk 1L").units == 1  # 3 sold - 2 refunded
 
-    # Sales are never blocked: selling more than the count leaves a negative figure to recount
-    cashier.post("/api/billing/checkout", json={"customer_phone": "9876543210", "customer_name": "Priya", "payment_method": "cash",
-                                                "amount_tendered": 2000, "items": [{"product_id": milk.id, "quantity": 10}]})
+    # Selling more than the counted stock is refused; nothing changes
+    r = cashier.post("/api/billing/checkout", json={"customer_phone": "9876543210", "customer_name": "Priya", "payment_method": "cash",
+                                                    "amount_tendered": 2000, "items": [{"product_id": milk.id, "quantity": 10}]})
+    assert r.status_code == 409 and "Milk 1L: only 8 left" in r.json()["detail"]
     db.expire_all()
-    assert db.get(models.Product, milk.id).stock_quantity == -2
+    assert db.get(models.Product, milk.id).stock_quantity == 8
+    # stock already below zero from before that rule is still flagged for a recount
+    db.get(models.Product, milk.id).stock_quantity = -2
+    db.commit()
     rows, facts = inv.analyse(db, 30, today=TODAY)
     assert any("below zero" in n for n in inv.data_notes(rows, facts))
 
@@ -317,12 +321,12 @@ def test_dashboard_low_stock_count(store, login):
 
 @pytest.fixture
 def claude(monkeypatch):
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key-not-real")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-api03-TEST-ONLY-not-a-real-key-0000000000000000000000")
     rec = fc.Recorder()
 
     def install(reply):
         monkeypatch.setattr(ai, "_client", anthropic.AsyncAnthropic(
-            api_key="test-key-not-real", base_url="https://claude.test", max_retries=0,
+            api_key="sk-ant-api03-TEST-ONLY-not-a-real-key-0000000000000000000000", base_url="https://claude.test", max_retries=0,
             http_client=anthropic.DefaultAsyncHttpxClient(transport=fc.transport(reply, rec))))
     return install, rec
 
@@ -370,7 +374,7 @@ def test_assistant_answers_from_the_calculated_figures(store, login, claude, db)
 
 
 def test_why_question_gets_the_inputs_behind_a_figure(store, db):
-    import ai_inventory
+    from app.services import ai_inventory
     res, label, err = ai_inventory.run_tool(db, "explain_product", {"name": "milk"})
     m = res["matches"][0]
     assert not err and label == "Looking up “milk”"
@@ -386,9 +390,9 @@ def test_assistant_provider_failure_and_missing_key(store, login, claude, db, mo
     install, _ = claude
     install(lambda b, n: httpx.Response(529, json={"type": "error", "error": {"type": "overloaded_error", "message": "busy"}}))
     evts = events(login("manager").post("/api/ai/inventory/ask", json={"question": "Which products should I reorder today?"}))
-    assert evts[-1][0] == "error" and "error 529" in evts[-1][1]["message"]
+    assert evts[-1][0] == "error" and "temporary problem" in evts[-1][1]["message"]
     monkeypatch.delenv("ANTHROPIC_API_KEY")
     ev = events(login("owner").post("/api/ai/inventory/ask", json={"question": "Which products should I reorder today?"}))
-    assert ev[-1][1]["builtin"] is True and "AI is off" in "".join(d["delta"] for e, d in ev if e == "text")
+    assert ev[-1][1]["builtin"] is True and "ANTHROPIC" not in "".join(d["delta"] for e, d in ev if e == "text")
     # the figures still work without AI
     assert login("owner", "owner2@test.local").get("/api/inventory/insights").json()["ai"]["configured"] is False

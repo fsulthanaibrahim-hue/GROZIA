@@ -1,6 +1,18 @@
 import { hardRedirect } from '@/lib/navigation';
 
-export type Product = { id: number; name: string; category: string; price: number; gst_rate?: number | null };
+export type Product = {
+  id: number; name: string; category: string; price: number; gst_rate?: number | null;
+  barcode?: string | null;
+  stock?: number | null; // null: never counted, so not limited
+  image_url?: string | null;
+  unit?: string | null;
+  reorder_level?: number | null;
+  stock_status?: 'ok' | 'low' | 'out' | 'not_recorded';
+  godown_quantity?: number;  // units in the Godown (kept apart from stock_quantity, the Store shelf)
+};
+
+/** One part of how a bill was paid (a split bill has several). Recorded as the cashier confirmed it at the till. */
+export type BillPayment = { method: 'cash' | 'card' | 'upi'; amount: number; tendered: number | null; change: number | null; reference: string | null };
 
 export type BillItem = {
   product_id: number | null;
@@ -15,13 +27,22 @@ export type BillItem = {
 
 export type TaxRow = { rate: number; taxable_value: number; cgst: number; sgst: number; tax: number };
 
+export type BillReturn = { id: number; number: string; product: string; quantity: number; status: string; status_label: string; refund_amount: number };
+
 export type Bill = {
+  returns?: BillReturn[]; // return requests on this bill (bill screens only)
   id: number;
   bill_number: string;
   created_at: string;
   cashier: string;
-  payment_method: 'cash' | 'card' | 'upi';
-  payment_status: string;
+  payment_method: 'cash' | 'card' | 'upi' | 'split';
+  payment_status: string; // 'paid' | 'cancelled' (cancelled on the day it was made: not a sale, stock put back)
+  payments?: BillPayment[];
+  shift_id?: number | null;
+  discount_approved_by?: string | null;
+  cancellation?: { at: string; by: string | null; reason: string } | null;
+  amount_paid?: number;  // collected for this bill (a confirmed payment covers the whole bill)
+  balance_due?: number;  // still owed
   amount_tendered: number | null;
   change_due: number | null;
   payment_reference: string | null;
@@ -30,7 +51,7 @@ export type Bill = {
   discount_total: number;
   total: number;
   item_count: number;
-  customer: { id: number; name: string; phone: string | null } | null;
+  customer: { id: number; name: string; phone: string | null; email?: string | null } | null;
   items: BillItem[];
   tax: { inclusive: boolean; rows: TaxRow[]; total_tax: number; items_without_rate: number };
 };
@@ -42,6 +63,12 @@ export type ShopProfile = {
   phone: string;
   gstin: string;
   footer: string;
+  // from Settings (Owner); older API responses may not have them
+  email?: string;
+  terms?: string;
+  registration?: string;
+  logo_url?: string;
+  show_tax_breakup?: boolean;
 };
 
 export type PaperSize = '80mm' | '58mm' | 'a4';
@@ -59,7 +86,13 @@ export type CustomerSummary = {
   first_visit: string | null;
 };
 
-export const PAYMENT_LABEL: Record<Bill['payment_method'], string> = { cash: 'Cash', card: 'Card', upi: 'UPI' };
+export const PAYMENT_LABEL: Record<Bill['payment_method'], string> = { cash: 'Cash', card: 'Card', upi: 'UPI', split: 'Split' };
+
+/** "Cash ₹300 + UPI ₹120" for a split bill, else the method's name. */
+export function paymentSummary(bill: Pick<Bill, 'payment_method' | 'payments'>): string {
+  if (bill.payment_method !== 'split' || !bill.payments?.length) return PAYMENT_LABEL[bill.payment_method];
+  return bill.payments.map(p => `${PAYMENT_LABEL[p.method]} ${inr(p.amount)}`).join(' + ');
+}
 
 const inrFmt = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 2 });
 export const inr = (n: number) => inrFmt.format(n);
@@ -82,11 +115,45 @@ export function uuid4(): string {
 }
 
 /** Download the server-generated PDF of a saved bill (read-only on the server). */
-export async function downloadBillPdf(bill: Bill, paper: PaperSize, duplicate = false): Promise<void> {
+async function billPdf(bill: Bill, paper: PaperSize, duplicate: boolean): Promise<Blob> {
   const params = new URLSearchParams({ paper, copy: duplicate ? 'duplicate' : 'original' });
   const res = await fetch(`/api/bills/${bill.id}/pdf?${params}`, { credentials: 'include', cache: 'no-store' });
   if (!res.ok) throw new Error(await errorMessage(res, 'Could not create the PDF.'));
-  const url = URL.createObjectURL(await res.blob());
+  return res.blob();
+}
+
+/** Plain-text summary of a bill for a message (figures from the saved bill). */
+export function billText(bill: Bill, shopName: string): string {
+  const lines = bill.items.map(i => `${i.quantity} x ${i.name}: ${inr(i.line_total)}`);
+  return [`${shopName} - Bill ${bill.bill_number}`, dateTime(bill.created_at), ...lines,
+    ...(bill.discount_total > 0 ? [`Discount: -${inr(bill.discount_total)}`] : []),
+    `Total: ${inr(bill.total)} (incl. GST ${inr(bill.tax.total_tax)})`, `Paid by ${paymentSummary(bill)}`, 'Thank you!'].join('\n');
+}
+
+/**
+ * Share the invoice digitally. Where the device can share files (phones, tablets, Edge/Chrome on Windows), the PDF is
+ * handed to the share sheet (WhatsApp, email, Nearby...). Otherwise a WhatsApp message with the bill summary opens,
+ * addressed to the customer's mobile number. Returns how it was shared.
+ */
+export async function shareBill(bill: Bill, shopName: string, paper: PaperSize): Promise<'shared' | 'whatsapp' | 'cancelled'> {
+  const text = billText(bill, shopName);
+  try {
+    const file = new File([await billPdf(bill, paper, false)], `${bill.bill_number}.pdf`, { type: 'application/pdf' });
+    if (navigator.canShare?.({ files: [file] })) {
+      await navigator.share({ files: [file], title: `Bill ${bill.bill_number}`, text });
+      return 'shared';
+    }
+  } catch (e) {
+    if (e instanceof DOMException && e.name === 'AbortError') return 'cancelled'; // closed the share sheet
+    if (!(e instanceof DOMException)) throw e;                                   // the PDF itself failed
+  }
+  const to = bill.customer?.phone ? `91${bill.customer.phone}` : '';
+  window.open(`https://wa.me/${to}?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer');
+  return 'whatsapp';
+}
+
+export async function downloadBillPdf(bill: Bill, paper: PaperSize, duplicate = false): Promise<void> {
+  const url = URL.createObjectURL(await billPdf(bill, paper, duplicate));
   const a = document.createElement('a');
   a.href = url;
   a.download = `${bill.bill_number}${duplicate ? '-duplicate' : ''}-${paper}.pdf`;
@@ -139,7 +206,13 @@ export async function errorMessage(res: Response, fallback: string): Promise<str
   try {
     const body = await res.json();
     if (typeof body.detail === 'string') return body.detail;
-    if (Array.isArray(body.detail) && body.detail[0]?.msg) return String(body.detail[0].msg).replace(/^Value error, /, '');
+    if (Array.isArray(body.detail) && body.detail[0]?.msg) {
+      const msg = String(body.detail[0].msg);
+      if (msg.startsWith('Value error, ')) return msg.replace(/^Value error, /, '');   // our own messages name their field
+      // a built-in check ("Input should be a valid number"): say which field it is about
+      const field = [...(body.detail[0].loc ?? [])].reverse().find((x: unknown) => typeof x === 'string' && x !== 'body');
+      return field ? `${String(field).replace(/_/g, ' ').replace(/^./, c => c.toUpperCase())}: ${msg}` : msg;
+    }
   } catch {}
   return fallback;
 }

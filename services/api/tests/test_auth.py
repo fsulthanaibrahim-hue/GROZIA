@@ -1,6 +1,6 @@
 from sqlalchemy.exc import OperationalError
 
-from database import get_db
+from app.db.session import get_db
 
 
 def test_login_success_sets_session_cookie(client, make_user):

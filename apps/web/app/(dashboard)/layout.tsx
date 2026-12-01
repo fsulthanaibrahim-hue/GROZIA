@@ -1,8 +1,9 @@
 'use client';
 
-import { LayoutDashboard, LogOut, ShoppingCart, Package, Users, MessageSquare, Settings, Landmark, BellRing, Undo2, Menu, X, Sparkles } from 'lucide-react';
+import { LayoutDashboard, LogOut, ShoppingCart, Package, Users, MessageSquare, Settings, Landmark, BellRing, Bell, Clock, Undo2, Sparkles, PanelLeftClose, PanelLeftOpen, UserCog, ScrollText, ArrowLeftRight, Truck, PackageX, ShoppingBasket } from 'lucide-react';
+import { LogoMark } from '@/components/ui';
+import { FloatingAssistant } from '@/components/floating-assistant';
 import { NotificationBell } from '@/components/notification-bell';
-import { AssistantLauncher } from '@/components/assistant-launcher';
 import { useState, useEffect, useRef } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import Link from 'next/link';
@@ -12,6 +13,31 @@ import { UserContext } from '@/lib/user-context';
 import { hardRedirect } from '@/lib/navigation';
 
 const FOCUS_LIGHT = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F2B705]';
+const SIDEBAR_KEY = 'grozia:sidebar-collapsed';
+// Phones: the panel icon that opens the menu drawer.
+// Sidebar toggle (ChatGPT / Claude style panel icon) on the dark sidebar.
+const SIDE_BTN = `inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[#EAEFE7]/70 transition-colors hover:bg-white/10 hover:text-white ${FOCUS_LIGHT}`;
+const PANEL_BTN = '-ml-2 inline-flex h-9 w-9 items-center justify-center rounded-lg text-[#17261F]/70 transition-colors hover:bg-[#17261F]/6 hover:text-[#17261F] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#17261F]';
+// Sidebar sections; a section shows only when this user can open at least one of its pages.
+const GROUPS = [
+  { name: 'Overview', hrefs: ['/dashboard', '/assistant'] },
+  { name: 'Store', hrefs: ['/billing', '/returns', '/products', '/transfers', '/customers'] },
+  { name: 'Management', hrefs: ['/alerts', '/accounts', '/purchases', '/vendors', '/damage', '/complaints', '/settings'] },
+];
+// The Cashier's sidebar, in this order: Dashboard, AI Assistant, Billing, Customers, Returns, Inventory, My Shift,
+// Notifications. Each link still needs its page (the API checks the same pages), so nothing appears that cannot open.
+// The Owner's sidebar: the business areas, then administration (Staff Management and Audit Logs are Owner-only).
+const OWNER_GROUPS = [
+  { name: 'Overview', hrefs: ['/dashboard', '/assistant'] },
+  { name: 'Store', hrefs: ['/billing', '/products', '/transfers', '/customers', '/returns'] },
+  { name: 'Business', hrefs: ['/alerts', '/accounts', '/purchases', '/vendors', '/damage', '/complaints'] },
+  { name: 'Administration', hrefs: ['/staff', '/settings', '/audit'] },
+];
+const CASHIER_GROUPS = [
+  { name: 'Overview', hrefs: ['/dashboard', '/assistant'] },
+  { name: 'Till', hrefs: ['/billing', '/customers', '/returns', '/products'] },
+  { name: 'My work', hrefs: ['/shift', '/notifications'] },
+];
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const [userEmail, setUserEmail] = useState('');
@@ -26,6 +52,21 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   // Phones (< 640 px): the sidebar is replaced by a menu button that opens the same links in a drawer.
   const [menuOpen, setMenuOpen] = useState(false);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
+  // Tablet/desktop: the sidebar can be collapsed to icons; the choice is remembered on this device.
+  const [collapsed, setCollapsed] = useState(false);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reading the saved preference after mount
+    try { setCollapsed(localStorage.getItem(SIDEBAR_KEY) === '1'); } catch { /* storage blocked: default */ }
+  }, []);
+  const openSidebarRef = useRef<HTMLButtonElement>(null);
+  const closeSidebarRef = useRef<HTMLButtonElement>(null);
+  const toggleCollapsed = () => {
+    const next = !collapsed;
+    setCollapsed(next);
+    try { localStorage.setItem(SIDEBAR_KEY, next ? '1' : '0'); } catch { /* ignore */ }
+    // the clicked button disappears, so keep keyboard focus on its counterpart
+    requestAnimationFrame(() => (next ? openSidebarRef : closeSidebarRef).current?.focus());
+  };
   const drawerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -94,10 +135,19 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     { href: '/returns', label: 'Returns', icon: Undo2, show: canAccessRoute(userPages, '/returns') },
     { href: '/alerts', label: 'Alerts', icon: BellRing, show: canAccessRoute(userPages, '/alerts') },
     { href: '/products', label: 'Inventory', icon: Package, show: canAccessRoute(userPages, '/products') },
+    { href: '/transfers', label: 'Stock Transfers', icon: ArrowLeftRight, show: canAccessRoute(userPages, '/transfers', userRole) },
     { href: '/customers', label: 'Customers', icon: Users, show: canAccessRoute(userPages, '/customers') },
     { href: '/accounts', label: 'Accounts', icon: Landmark, show: canAccessRoute(userPages, '/accounts') },
+    { href: '/purchases', label: 'Purchases', icon: ShoppingBasket, show: canAccessRoute(userPages, '/purchases', userRole) },
+    { href: '/vendors', label: 'Vendors', icon: Truck, show: canAccessRoute(userPages, '/vendors', userRole) },
+    { href: '/damage', label: 'Damage & Loss', icon: PackageX, show: canAccessRoute(userPages, '/damage', userRole) },
     { href: '/complaints', label: 'Complaints', icon: MessageSquare, show: canAccessRoute(userPages, '/complaints') },
+    { href: '/staff', label: 'Staff Management', icon: UserCog, show: canAccessRoute(userPages, '/staff', userRole) },
     { href: '/settings', label: 'Settings', icon: Settings, show: canAccessRoute(userPages, '/settings') },
+    { href: '/audit', label: 'Audit Logs', icon: ScrollText, show: canAccessRoute(userPages, '/audit', userRole) },
+    // Cashier only (other roles keep their sidebar): the shift at the till, and the notifications page
+    { href: '/shift', label: 'My Shift', icon: Clock, show: userRole === 'Cashier' && canAccessRoute(userPages, '/shift') },
+    { href: '/notifications', label: 'Notifications', icon: Bell, show: userRole === 'Cashier' },
   ].filter(l => l.show);
 
   const isActive = (href: string) => (href === '/' ? pathname === '/' : pathname?.startsWith(href));
@@ -116,7 +166,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     return () => { document.removeEventListener('keydown', onKey); button?.focus(); };
   }, [menuOpen]);
 
-  const allowed = canAccessRoute(userPages, pathname ?? '');
+  const allowed = canAccessRoute(userPages, pathname ?? '', userRole);
 
   useEffect(() => {
     if (!loading && !allowed) router.replace('/403');
@@ -139,94 +189,131 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   if (loading) {
     return (
-      <div className="flex h-dvh items-center justify-center bg-[#EAEFE7] text-[#17261F]">
-        <p className="text-lg font-medium">Loading...</p>
+      <div className="flex h-dvh flex-col items-center justify-center gap-4 bg-[#EAEFE7] text-[#17261F]" aria-busy="true">
+        <LogoMark size={52} className="animate-pulse" />
+        <p className="font-display text-lg font-semibold">Loading GROZIA…</p>
       </div>
     );
   }
 
-  return (
-    <div
-      className="flex h-dvh overflow-hidden bg-[#EAEFE7] text-[#17261F]"
-      style={{ fontFamily: "'Figtree', system-ui, sans-serif" }}
-    >
-      <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Figtree:wght@400;500;600&display=swap');
-        .font-display { font-family: 'Bricolage Grotesque', 'Figtree', system-ui, sans-serif; }
-      `}</style>
+  const groups = (userRole === 'Cashier' ? CASHIER_GROUPS : userRole === 'Owner' ? OWNER_GROUPS : GROUPS)
+    .map(g => ({ ...g, items: g.hrefs.map(h => links.find(l => l.href === h)).filter((l): l is (typeof links)[number] => !!l) }))
+    .filter(g => g.items.length > 0);
+  const current = links.find(l => isActive(l.href));
+  const initial = userEmail ? userEmail.charAt(0).toUpperCase() : 'U';
 
-      <aside className="hidden w-16 shrink-0 flex-col bg-[#17261F] text-[#EAEFE7]/75 sm:flex md:w-60 print:hidden">
-        <div className="font-display flex h-16 items-center justify-center border-b border-white/10 text-2xl font-extrabold text-[#EAEFE7] md:justify-start md:px-6">
-          <span className="md:hidden">G</span>
-          <span className="hidden md:inline">Grozia</span>
+  const navLinks = (compact: boolean, onNavigate?: () => void) => (
+    <>
+      {groups.map(g => (
+        <div key={g.name} className="mb-4 last:mb-0">
+          {!compact && <p className="px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#EAEFE7]/40">{g.name}</p>}
+          <ul className="space-y-0.5">
+            {g.items.map(({ href, label, icon: Icon }) => {
+              const active = isActive(href);
+              return (
+                <li key={href}>
+                  <Link href={href} title={compact ? label : undefined} aria-current={active ? 'page' : undefined} onClick={onNavigate}
+                    className={`group relative flex items-center gap-3 rounded-xl py-2.5 text-[15px] transition-colors ${compact ? 'justify-center' : 'px-3'} ${FOCUS_LIGHT} ${
+                      active ? 'bg-white/12 font-semibold text-white' : 'text-[#EAEFE7]/72 hover:bg-white/6 hover:text-white'}`}>
+                    {active && <span aria-hidden="true" className="absolute bottom-2 left-0 top-2 w-1 rounded-r-full bg-[#F2B705]" />}
+                    <Icon size={19} className={active ? 'text-[#F2B705]' : 'text-[#EAEFE7]/60 group-hover:text-[#EAEFE7]'} aria-hidden="true" />
+                    {compact ? <span className="sr-only">{label}</span> : <span>{label}</span>}
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ))}
+    </>
+  );
+
+  const userCard = (compact: boolean) => (
+    <div className={`rounded-xl bg-white/6 ${compact ? 'p-1.5' : 'p-3'}`}>
+      <div className={`flex items-center gap-3 ${compact ? 'justify-center' : ''}`}>
+        <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#F2B705] text-sm font-bold text-[#17261F]">{initial}</span>
+        {!compact && (
+          <div className="min-w-0">
+            <p className="truncate text-sm font-semibold text-white">{userRole || 'Signed in'}</p>
+            <p className="truncate text-xs text-[#EAEFE7]/55">{userEmail}</p>
+          </div>
+        )}
+      </div>
+      <button onClick={handleLogout} title="Log out"
+        className={`mt-2 flex w-full items-center gap-2 rounded-lg py-2 text-sm text-[#EAEFE7]/75 transition-colors hover:bg-white/8 hover:text-[#FFB3A6] ${compact ? 'justify-center' : 'px-2'} ${FOCUS_LIGHT}`}>
+        <LogOut size={17} aria-hidden="true" /> {compact ? <span className="sr-only">Log out</span> : 'Log out'}
+      </button>
+    </div>
+  );
+
+  return (
+    <div className="flex h-dvh overflow-hidden bg-[#EAEFE7] text-[#17261F]">
+      {/* Sidebar (tablet and up). Its own panel icon (top) collapses it to a slim strip at the left edge holding the
+          icon that reopens it; the content takes the space. The inner column keeps its width while the outer one
+          animates, so nothing squashes; the hidden column is inert (not focusable). */}
+      <aside aria-label="Sidebar"
+        className={`relative hidden shrink-0 overflow-hidden bg-[#17261F] transition-[width] duration-300 ease-in-out motion-reduce:transition-none sm:block print:hidden ${collapsed ? 'sm:w-14' : 'sm:w-[76px] md:w-64'}`}>
+        {collapsed && (
+          <div className="absolute inset-y-0 left-0 flex w-14 flex-col items-center">
+            <div className="flex h-16 items-center">
+              <button ref={openSidebarRef} onClick={toggleCollapsed} title="Open sidebar" aria-label="Open sidebar"
+                aria-expanded={false} aria-controls="app-sidebar" className={SIDE_BTN}>
+                <PanelLeftOpen size={20} aria-hidden="true" />
+              </button>
+            </div>
+            <Link href="/dashboard" aria-label="GROZIA home" className={`mt-3 rounded-lg ${FOCUS_LIGHT}`}><LogoMark size={30} /></Link>
+          </div>
+        )}
+        <div id="app-sidebar" inert={collapsed || undefined}
+          className={`flex h-full w-[76px] shrink-0 flex-col transition-opacity duration-200 motion-reduce:transition-none md:w-64 ${collapsed ? 'pointer-events-none opacity-0' : 'opacity-100'}`}>
+        <div className="flex flex-col items-center gap-2 border-b border-white/8 py-3 md:h-16 md:flex-row md:justify-between md:py-0 md:pl-5 md:pr-3">
+          <span className="flex items-center gap-2.5">
+            <LogoMark size={34} />
+            <span className="hidden md:block">
+              <span className="font-display block text-xl font-extrabold leading-none tracking-tight text-white">GROZIA</span>
+              <span className="block text-[11px] font-medium text-[#EAEFE7]/50">Supermarket suite</span>
+            </span>
+          </span>
+          <button ref={closeSidebarRef} onClick={toggleCollapsed} title="Close sidebar" aria-label="Close sidebar"
+            aria-expanded={true} aria-controls="app-sidebar" className={SIDE_BTN}>
+            <PanelLeftClose size={20} aria-hidden="true" />
+          </button>
         </div>
 
-        <nav aria-label="Main" className="flex-1 space-y-1 p-2 md:p-3">
-          {links.map(({ href, label, icon: Icon }) => {
-            const active = isActive(href);
-            return (
-              <Link
-                key={href}
-                href={href}
-                title={label}
-                aria-current={active ? 'page' : undefined}
-                className={`flex items-center justify-center gap-3 rounded-md border-l-4 py-2.5 transition-colors md:justify-start md:px-3 ${FOCUS_LIGHT} ${
-                  active
-                    ? 'border-[#F2B705] bg-white/10 font-semibold text-[#EAEFE7]'
-                    : 'border-transparent hover:bg-white/5 hover:text-[#EAEFE7]'
-                }`}
-              >
-                <Icon size={20} />
-                <span className="hidden md:inline">{label}</span>
-              </Link>
-            );
-          })}
+        <nav aria-label="Main" className="flex-1 overflow-y-auto px-2.5 py-4 md:px-3">
+          <div className="md:hidden">{navLinks(true)}</div>
+          <div className="hidden md:block">{navLinks(false)}</div>
         </nav>
 
-        <div className="border-t border-white/10 p-2 md:p-3">
-          <button
-            onClick={handleLogout}
-            title="Log out"
-            className={`flex w-full items-center justify-center gap-3 rounded-md border-l-4 border-transparent py-2.5 transition-colors hover:bg-white/5 hover:text-[#FF9C8A] md:justify-start md:px-3 ${FOCUS_LIGHT}`}
-          >
-            <LogOut size={20} />
-            <span className="hidden md:inline">Log out</span>
-          </button>
+        <div className="border-t border-white/8 p-2 md:p-3">
+          <div className="md:hidden">{userCard(true)}</div>
+          <div className="hidden md:block">{userCard(false)}</div>
+        </div>
         </div>
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-16 shrink-0 items-center justify-between gap-3 border-b border-[#17261F]/15 bg-white px-4 sm:px-8 print:hidden">
+        {/* relative z-30: the blur makes the header its own stacking layer, so it must sit above <main> or the
+            notification dropdown (which hangs below the header) is painted underneath the page content */}
+        <header className="relative z-30 flex h-16 shrink-0 items-center justify-between gap-3 border-b border-[#17261F]/10 bg-white/85 px-4 backdrop-blur sm:px-8 print:hidden">
           <div className="flex min-w-0 items-center gap-2">
-            <button
-              ref={menuButtonRef}
-              onClick={() => setMenuOpen(true)}
-              aria-label="Open menu"
-              aria-expanded={menuOpen}
-              aria-controls="mobile-menu"
-              className="-ml-2 rounded-md p-2 text-[#17261F] hover:bg-[#17261F]/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#17261F] sm:hidden"
-            >
-              <Menu size={22} />
+            {/* phones: opens the menu drawer */}
+            <button ref={menuButtonRef} onClick={() => setMenuOpen(true)} title="Open sidebar" aria-label="Open sidebar"
+              aria-expanded={menuOpen} aria-controls="mobile-menu" className={`${PANEL_BTN} sm:hidden`}>
+              <PanelLeftOpen size={20} aria-hidden="true" />
             </button>
-            <div className="font-display truncate text-lg font-semibold">ShopOps Copilot</div>
+            <LogoMark size={28} className="sm:hidden" />
+            <p className="font-display truncate text-lg font-semibold">{current?.label ?? 'GROZIA'}</p>
           </div>
-          <div className="flex items-center gap-4 sm:gap-6">
+          <div className="flex items-center gap-3 sm:gap-5">
             <NotificationBell />
-            <div className="flex items-center gap-3">
-              <div
-                aria-hidden="true"
-                className="flex h-8 w-8 items-center justify-center rounded-full bg-[#17261F] text-sm font-bold text-[#EAEFE7]"
-              >
-                {userEmail ? userEmail.charAt(0).toUpperCase() : 'U'}
-              </div>
-              <span className="hidden max-w-[14rem] truncate text-sm font-medium sm:inline">
-                {userEmail}
+            <div className="flex items-center gap-2.5">
+              <span aria-hidden="true" className="flex h-9 w-9 items-center justify-center rounded-full bg-[#17261F] text-sm font-bold text-[#F2B705]">{initial}</span>
+              <span className="hidden min-w-0 flex-col leading-tight sm:flex">
+                <span className="max-w-[14rem] truncate text-sm font-semibold">{userEmail}</span>
+                {userRole && <span className="text-xs font-medium text-[#1F7A4D]">{userRole}</span>}
               </span>
-              {userRole && (
-                <span className="rounded bg-[#F2B705]/30 px-2 py-0.5 text-xs font-semibold text-[#5C4500]">
-                  {userRole}
-                </span>
-              )}
+              {userRole && <span className="rounded-full bg-[#E3F2E8] px-2 py-0.5 text-xs font-semibold text-[#1F7A4D] sm:hidden">{userRole}</span>}
             </div>
           </div>
         </header>
@@ -240,35 +327,21 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               role="dialog"
               aria-modal="true"
               aria-label="Menu"
-              className="absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col bg-[#17261F] text-[#EAEFE7]/80 shadow-2xl"
+              className="absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col bg-[#17261F] shadow-2xl"
             >
-              <div className="flex h-16 items-center justify-between border-b border-white/10 px-5">
-                <span className="font-display text-2xl font-extrabold text-[#EAEFE7]">Grozia</span>
-                <button onClick={() => setMenuOpen(false)} aria-label="Close menu" className={`rounded-md p-2 hover:bg-white/10 ${FOCUS_LIGHT}`}>
-                  <X size={22} />
+              <div className="flex h-16 items-center justify-between border-b border-white/8 px-4">
+                <span className="flex items-center gap-2.5">
+                  <LogoMark size={32} />
+                  <span className="font-display text-xl font-extrabold text-white">GROZIA</span>
+                </span>
+                <button onClick={() => setMenuOpen(false)} title="Close sidebar" aria-label="Close sidebar" className={SIDE_BTN}>
+                  <PanelLeftClose size={20} aria-hidden="true" />
                 </button>
               </div>
-              <nav aria-label="Main" className="flex-1 space-y-1 overflow-y-auto p-3">
-                {links.map(({ href, label, icon: Icon }) => (
-                  <Link
-                    key={href}
-                    href={href}
-                    aria-current={isActive(href) ? 'page' : undefined}
-                    onClick={() => setMenuOpen(false)}
-                    className={`flex items-center gap-3 rounded-md border-l-4 px-3 py-3 ${FOCUS_LIGHT} ${
-                      isActive(href) ? 'border-[#F2B705] bg-white/10 font-semibold text-[#EAEFE7]' : 'border-transparent hover:bg-white/5 hover:text-[#EAEFE7]'
-                    }`}
-                  >
-                    <Icon size={20} /> {label}
-                  </Link>
-                ))}
+              <nav aria-label="Main" className="flex-1 overflow-y-auto px-3 py-4">
+                {navLinks(false, () => setMenuOpen(false))}
               </nav>
-              <div className="border-t border-white/10 p-3">
-                <p className="truncate px-3 pb-2 text-xs text-[#EAEFE7]/60">{userEmail}</p>
-                <button onClick={handleLogout} className={`flex w-full items-center gap-3 rounded-md px-3 py-3 hover:bg-white/5 hover:text-[#FF9C8A] ${FOCUS_LIGHT}`}>
-                  <LogOut size={20} /> Log out
-                </button>
-              </div>
+              <div className="border-t border-white/8 p-3">{userCard(false)}</div>
             </div>
           </div>
         )}
@@ -278,7 +351,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             {allowed ? children : null}
           </UserContext.Provider>
         </main>
-        {allowed && <AssistantLauncher />}
+        {/* the AI Assistant button on every signed-in page (once, here; never on the login page) */}
+        {allowed && <FloatingAssistant />}
       </div>
     </div>
   );

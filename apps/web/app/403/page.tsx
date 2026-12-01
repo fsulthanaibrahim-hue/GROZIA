@@ -7,10 +7,6 @@ export default function ForbiddenPage() {
       className="flex min-h-screen flex-col items-center justify-center bg-[#EAEFE7] px-4 text-[#17261F]"
       style={{ fontFamily: "'Figtree', system-ui, sans-serif" }}
     >
-      <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Figtree:wght@400;500;600&display=swap');
-        .font-display { font-family: 'Bricolage Grotesque', 'Figtree', system-ui, sans-serif; }
-      `}</style>
 
       <div className="text-center">
         <div className="mx-auto mb-6 flex h-24 w-24 items-center justify-center rounded-full bg-red-100">

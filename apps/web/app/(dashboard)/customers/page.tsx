@@ -1,22 +1,25 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Users, Search, Plus, CreditCard, History, Pencil, Trash2 } from 'lucide-react';
-import { CustomerSummary, inr, dateTime, formatPhone, normalizePhone, isValidMobile, sanitizeMobile, errorMessage } from '@/lib/billing';
-import { CustomerHistoryModal, Modal, INPUT, PRIMARY_BTN, SECONDARY_BTN } from '@/components/billing';
+import { Users, Search, Plus, CreditCard, History, Pencil, Trash2, Contact, Mail, MapPin } from 'lucide-react';
+import { inr, dateTime, dateOnly, formatPhone, normalizePhone, errorMessage, getJSON } from '@/lib/billing';
+import { Modal, PRIMARY_BTN, SECONDARY_BTN, PaymentStatusBadge, type PayStatus } from '@/components/billing';
+import { CustomerFormModal, CustomerProfileModal } from '@/components/customers';
+import type { Customer, CustomerProfile } from '@/lib/customers';
 import { Notice, useNotice } from '@/components/notice';
-import { PhoneInput } from '@/components/phone-input';
 import { useCurrentUser } from '@/lib/user-context';
 import { useDebounced, usePagedList } from '@/lib/pagination';
 import { Pagination } from '@/components/pagination';
+import { HeadingIcon, EmptyState } from '@/components/ui';
 
 const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#17261F]';
 
-type Tab = 'history' | 'credit';
+type Tab = 'directory' | 'history' | 'credit';
 
 export default function CustomersPage() {
-  const [tab, setTab] = useState<Tab>('history');
+  const [tab, setTab] = useState<Tab>('directory');
   const tabs: { key: Tab; label: string; icon: typeof History }[] = [
+    { key: 'directory', label: 'All customers', icon: Contact },
     { key: 'history', label: 'Purchase history', icon: History },
     { key: 'credit', label: 'Credit accounts', icon: CreditCard },
   ];
@@ -26,10 +29,6 @@ export default function CustomersPage() {
       className="min-h-full bg-[#EAEFE7] px-4 py-8 text-[#17261F] sm:px-8 sm:py-12"
       style={{ fontFamily: "'Figtree', system-ui, sans-serif" }}
     >
-      <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Figtree:wght@400;500;600&display=swap');
-        .font-display { font-family: 'Bricolage Grotesque', 'Figtree', system-ui, sans-serif; }
-      `}</style>
 
       <div className="mx-auto max-w-5xl">
         <div role="tablist" aria-label="Customer views" className="mb-6 inline-flex rounded-lg border border-[#17261F]/15 bg-white p-1 print:hidden">
@@ -47,91 +46,205 @@ export default function CustomersPage() {
             </button>
           ))}
         </div>
-        {tab === 'history' ? <PurchaseHistory /> : <CreditAccounts />}
+        {tab === 'directory' ? <Directory /> : tab === 'history' ? <PurchaseHistory /> : <CreditAccounts />}
       </div>
     </div>
   );
 }
 
-/** Every customer who has been billed, searchable by phone number or name. */
-function PurchaseHistory() {
+/** Every customer (GET /api/customers/directory), with Add customer and the full profile on click. */
+type DirectoryRow = Customer & { credit_limit: number; visits: number; total_spent: number; last_visit: string | null };
+
+function Directory() {
+  const user = useCurrentUser();
+  // every role with the Customers page adds and edits contact details; credit limits are not for cashiers (API rule)
+  const canEdit = !!user && (user.pages ?? []).includes('customers');
+  const canSetCredit = canEdit && user?.role !== 'Cashier';
+  const { notice, show } = useNotice();
   const [search, setSearch] = useState('');
+  const [adding, setAdding] = useState(false);
   const [openId, setOpenId] = useState<number | null>(null);
   const term = useDebounced(search.trim(), 200);
-  const list = usePagedList<CustomerSummary>(term, (page, size) =>
+  const list = usePagedList<DirectoryRow>(term, (page, size) =>
     `/api/customers/directory?${new URLSearchParams({ search: term, page: String(page), page_size: String(size) })}`);
   const rows = list.items;
   const total = list.data?.total ?? 0;
-  const error = list.error;
-
-  // A full phone number that matches exactly one customer opens their history straight away.
-  const only = list.data?.total === 1 ? list.data.items[0] : null;
-  useEffect(() => {
-    const exact = normalizePhone(term);
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- reacting to a finished search
-    if (exact && only && only.phone === exact) setOpenId(only.id);
-  }, [term, only]);
 
   return (
     <>
-      <header className="mb-6">
-        <h1 className="font-display flex items-center gap-3 text-4xl font-extrabold tracking-tight sm:text-5xl">
-          <Users className="h-9 w-9 text-[#17261F]/40" strokeWidth={1.75} />
-          Customers
-        </h1>
-        <p className="mt-2 text-[#17261F]/65">
-          {rows === null
-            ? 'Loading customers…'
-            : term
-              ? `${total} ${total === 1 ? 'match' : 'matches'}`
-              : `${total} ${total === 1 ? 'customer' : 'customers'} billed at the till`}
-        </p>
+      <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="font-display flex items-center gap-3 text-3xl font-extrabold tracking-tight sm:text-4xl">
+            <HeadingIcon icon={Users} />
+            Customers
+          </h1>
+          <p className="mt-2 text-[#17261F]/65">
+            {rows === null ? 'Loading customers…' : `${total} ${total === 1 ? 'customer' : 'customers'}${term ? ' match' : ''}`}
+          </p>
+        </div>
+        {canEdit && (
+          <button onClick={() => setAdding(true)} className={PRIMARY_BTN}><Plus size={18} strokeWidth={2.5} /> Add customer</button>
+        )}
       </header>
+
+      <Notice notice={notice} />
 
       <div className="overflow-hidden rounded-lg border border-[#17261F]/15 bg-white">
         <label className="flex items-center gap-3 border-b border-[#17261F]/15 px-4 py-3 focus-within:bg-[#F6F9F4]">
           <Search size={18} className="text-[#17261F]/45" />
           <span className="sr-only">Search customers by phone number or name</span>
-          <input
-            autoFocus
-            type="search"
-            value={search}
-            onChange={e => setSearch(e.target.value)}
-            placeholder="Search by phone number or name"
-            className="w-full bg-transparent text-base outline-none placeholder:text-[#17261F]/45"
-          />
+          <input type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Search by phone number or name"
+            className="w-full bg-transparent py-1 text-base outline-none placeholder:text-[#17261F]/45" />
         </label>
+        {list.error && <p role="alert" className="m-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{list.error}</p>}
+        {rows === null ? (
+          <div className="space-y-2 p-4" aria-busy="true">{[0, 1, 2].map(i => <div key={i} className="h-12 animate-pulse rounded bg-[#EAEFE7]" />)}</div>
+        ) : rows.length === 0 ? (
+          <EmptyState icon={Users} title={term ? 'No customer matches this search' : 'No customers yet'}
+            text={term ? 'Check the number or name.' : 'Customers are added here or when a bill is completed at the till.'} />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[720px] text-left">
+              <thead>
+                <tr className="border-b border-[#17261F]/15 text-sm text-[#17261F]/60">
+                  <th className="px-4 py-3 font-medium">Customer</th>
+                  <th className="px-4 py-3 font-medium">Contact</th>
+                  <th className="px-4 py-3 font-medium">Place</th>
+                  <th className="px-4 py-3 text-right font-medium">Visits</th>
+                  <th className="px-4 py-3 text-right font-medium">Total spent</th>
+                  <th className="px-4 py-3 font-medium">Registered</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map(c => (
+                  <tr key={c.id} className="border-b border-[#17261F]/10 last:border-b-0 hover:bg-[#F6F9F4]">
+                    <td className="px-4 py-3">
+                      <button onClick={() => setOpenId(c.id)} className={`text-left font-semibold underline-offset-2 hover:underline ${FOCUS}`}>{c.name}</button>
+                      {c.credit_limit > 0 && <span className="ml-2 rounded bg-[#F2B705]/25 px-1.5 py-0.5 text-[11px] font-semibold text-[#5C4500]">Credit</span>}
+                    </td>
+                    <td className="px-4 py-3 text-sm">
+                      <span className="block tabular-nums">{formatPhone(c.phone)}</span>
+                      {c.email
+                        ? <span className="flex items-center gap-1 text-xs text-[#17261F]/60"><Mail size={12} />{c.email}</span>
+                        : <span className="text-xs text-[#17261F]/45">No email</span>}
+                    </td>
+                    <td className="px-4 py-3 text-sm text-[#17261F]/75">
+                      {c.city || c.state
+                        ? <span className="flex items-center gap-1"><MapPin size={13} className="text-[#17261F]/45" />{[c.city, c.state].filter(Boolean).join(', ')}</span>
+                        : <span className="text-[#17261F]/45">—</span>}
+                    </td>
+                    <td className="px-4 py-3 text-right tabular-nums">{c.visits}</td>
+                    <td className="px-4 py-3 text-right font-semibold tabular-nums">{inr(c.total_spent)}</td>
+                    <td className="px-4 py-3 text-sm tabular-nums text-[#17261F]/75">{dateOnly(c.created_at)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {list.data && <Pagination page={list.page} pages={list.data.pages} onPage={list.setPage} busy={list.loading} label="Customers" />}
+      </div>
+
+      {adding && (
+        <CustomerFormModal title="Add customer" customer={null} endpoint="/api/customers" method="POST" creditLimit={canSetCredit ? 'optional' : 'hidden'}
+          onClose={() => setAdding(false)}
+          onSaved={async (c, message) => { setAdding(false); show('success', message); await list.reload(); setOpenId(c.id); }} />
+      )}
+      {openId !== null && <CustomerProfileModal customerId={openId} onClose={() => setOpenId(null)} onChanged={() => list.reload()} />}
+    </>
+  );
+}
+
+/** Every customer purchase with what was paid and what is still owed (GET /api/customers/purchases). */
+type Purchase = {
+  bill_id: number; bill_number: string; created_at: string; customer: { id: number; name: string; phone: string | null };
+  payment_method: string; total: number; paid: number; balance: number; status: PayStatus; refunded: number;
+};
+
+function PurchaseHistory() {
+  const [search, setSearch] = useState('');
+  const [status, setStatus] = useState<'' | PayStatus>('');
+  const [openId, setOpenId] = useState<number | null>(null);
+  const term = useDebounced(search.trim(), 200);
+  const list = usePagedList<Purchase>(`${term}|${status}`, (page, size) => {
+    const q = new URLSearchParams({ search: term, page: String(page), page_size: String(size) });
+    if (status) q.set('status', status);
+    return `/api/customers/purchases?${q}`;
+  });
+  const rows = list.items;
+  const total = list.data?.total ?? 0;
+  const error = list.error;
+
+  // A full phone number that matches one customer opens their history straight away.
+  const exact = normalizePhone(term);
+  const only = exact && rows?.length && rows.every(r => r.customer.phone === exact) ? rows[0].customer.id : null;
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reacting to a finished search
+    if (only) setOpenId(only);
+  }, [only]);
+
+  return (
+    <>
+      <header className="mb-6">
+        <h1 className="font-display flex items-center gap-3 text-3xl font-extrabold tracking-tight sm:text-4xl">
+          <HeadingIcon icon={Users} />
+          Customers
+        </h1>
+        <p className="mt-2 text-[#17261F]/65">
+          {rows === null ? 'Loading purchases…' : `${total} ${total === 1 ? 'purchase' : 'purchases'}${term || status ? ' match' : ' by customers'}`}
+        </p>
+      </header>
+
+      <div className="overflow-hidden rounded-lg border border-[#17261F]/15 bg-white">
+        <div className="flex flex-col gap-2 border-b border-[#17261F]/15 px-4 py-3 sm:flex-row sm:items-center">
+          <label className="flex flex-1 items-center gap-3">
+            <Search size={18} className="text-[#17261F]/45" />
+            <span className="sr-only">Search purchases by customer phone number or name</span>
+            <input autoFocus type="search" value={search} onChange={e => setSearch(e.target.value)}
+              placeholder="Search by phone number or name" className="w-full bg-transparent text-base outline-none placeholder:text-[#17261F]/45" />
+          </label>
+          <label htmlFor="purchase-status" className="sr-only">Payment status</label>
+          <select id="purchase-status" value={status} onChange={e => setStatus(e.target.value as '' | PayStatus)}
+            className={`rounded-md border border-[#17261F]/20 bg-white px-3 py-1.5 text-sm font-medium ${FOCUS}`}>
+            <option value="">All statuses</option>
+            <option value="paid">Paid</option>
+            <option value="partial">Partial</option>
+            <option value="unpaid">Unpaid</option>
+          </select>
+        </div>
 
         {error && <p role="alert" className="m-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>}
 
         {rows && rows.length > 0 && (
           <div className="overflow-x-auto">
-            <table className="m-hide-3 m-hide-5 w-full text-left sm:min-w-[640px]">
+            <table className="w-full min-w-[720px] text-left">
               <thead>
                 <tr className="border-b border-[#17261F]/15 text-sm text-[#17261F]/60">
                   <th className="px-4 py-3 font-medium">Customer</th>
-                  <th className="px-4 py-3 font-medium">Phone</th>
-                  <th className="px-4 py-3 text-right font-medium">Visits</th>
-                  <th className="px-4 py-3 text-right font-medium">Total spent</th>
-                  <th className="px-4 py-3 text-right font-medium">Last visit</th>
+                  <th className="px-4 py-3 font-medium">Invoice</th>
+                  <th className="px-4 py-3 font-medium">Date</th>
+                  <th className="px-4 py-3 text-right font-medium">Bill amount</th>
+                  <th className="px-4 py-3 text-right font-medium">Paid</th>
+                  <th className="px-4 py-3 text-right font-medium">Balance</th>
+                  <th className="px-4 py-3 font-medium">Status</th>
                 </tr>
               </thead>
               <tbody>
-                {rows.map(c => (
-                  <tr
-                    key={c.id}
-                    onClick={() => setOpenId(c.id)}
-                    className="cursor-pointer border-b border-[#17261F]/10 last:border-b-0 hover:bg-[#F6F9F4]"
-                  >
-                    <td className="px-4 py-3.5">
-                      <button onClick={() => setOpenId(c.id)} className={`text-left font-semibold underline-offset-2 hover:underline ${FOCUS}`}>
-                        {c.name}
-                      </button>
+                {rows.map(r => (
+                  <tr key={r.bill_id} className="border-b border-[#17261F]/10 last:border-b-0 hover:bg-[#F6F9F4]">
+                    <td className="px-4 py-3">
+                      <button onClick={() => setOpenId(r.customer.id)} className={`text-left font-semibold underline-offset-2 hover:underline ${FOCUS}`}>{r.customer.name}</button>
+                      <span className="block text-xs tabular-nums text-[#17261F]/55">{formatPhone(r.customer.phone)}</span>
                     </td>
-                    <td className="px-4 py-3.5 tabular-nums">{formatPhone(c.phone)}</td>
-                    <td className="px-4 py-3.5 text-right tabular-nums">{c.visits}</td>
-                    <td className="font-display px-4 py-3.5 text-right text-base font-extrabold tabular-nums">{inr(c.total_spent)}</td>
-                    <td className="px-4 py-3.5 text-right text-sm tabular-nums text-[#17261F]/70">{dateTime(c.last_visit)}</td>
+                    <td className="px-4 py-3 text-sm tabular-nums">{r.bill_number}</td>
+                    <td className="px-4 py-3 text-sm tabular-nums text-[#17261F]/75">{dateTime(r.created_at)}</td>
+                    <td className="px-4 py-3 text-right font-semibold tabular-nums">{inr(r.total)}</td>
+                    <td className="px-4 py-3 text-right tabular-nums">{inr(r.paid)}</td>
+                    <td className={`px-4 py-3 text-right font-semibold tabular-nums ${r.balance > 0 ? 'text-[#B42318]' : 'text-[#17261F]/55'}`}>{inr(r.balance)}</td>
+                    <td className="px-4 py-3">
+                      <PaymentStatusBadge status={r.status} />
+                      {r.refunded > 0 && <span className="mt-0.5 block text-[11px] text-[#17261F]/55">{inr(r.refunded)} refunded</span>}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -140,24 +253,87 @@ function PurchaseHistory() {
         )}
 
         {rows && rows.length === 0 && (
-          <div className="px-4 py-14 text-center">
-            <p className="font-display text-xl font-semibold">{term ? `No customer matches “${term}”` : 'No customers yet'}</p>
-            <p className="mt-1 text-sm text-[#17261F]/60">
-              {term ? 'Check the number, or search with fewer digits.' : 'Customers are saved automatically when a bill is completed.'}
-            </p>
-          </div>
+          <EmptyState icon={Users} title={term || status ? 'No purchase matches this search' : 'No purchases yet'}
+            text={term || status ? 'Check the number or name, or choose another status.' : 'Purchases appear here when a bill is completed at the till.'} />
         )}
-        {list.data && (
-          <Pagination page={list.page} pages={list.data.pages} onPage={list.setPage} busy={list.loading} label="Customers" />
-        )}
+        {list.data && <Pagination page={list.page} pages={list.data.pages} onPage={list.setPage} busy={list.loading} label="Purchases" />}
       </div>
 
-      {openId !== null && <CustomerHistoryModal customerId={openId} onClose={() => setOpenId(null)} />}
+      {openId !== null && <CustomerProfileModal customerId={openId} onClose={() => setOpenId(null)} onChanged={() => list.reload()} />}
     </>
   );
 }
 
-/** Customers who buy on credit (the original Customers page), now with edit and delete. */
+/** Customers who currently owe money: the sum of their bills' balances is above zero (GET /api/customers/credit). */
+type Outstanding = {
+  id: number; name: string; phone: string | null; credit_limit: number;
+  total_purchases: number; total_paid: number; outstanding: number; outstanding_bills: number;
+};
+
+function OutstandingBalances() {
+  const [query, setQuery] = useState('');
+  const [openId, setOpenId] = useState<number | null>(null);
+  const term = useDebounced(query.trim());
+  const list = usePagedList<Outstanding>(term, (page, size) =>
+    `/api/customers/credit?${new URLSearchParams({ search: term, page: String(page), page_size: String(size) })}`);
+  const rows = list.items;
+  return (
+    <section aria-labelledby="owed-h" className="mb-8 overflow-hidden rounded-lg border border-[#17261F]/15 bg-white">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#17261F]/15 px-4 py-3">
+        <div>
+          <h2 id="owed-h" className="font-display text-lg font-semibold">Outstanding balances</h2>
+          <p className="text-xs text-[#17261F]/60">Customers whose bills are not fully paid. A customer leaves this list when their balance reaches ₹0.</p>
+        </div>
+        <label className="flex items-center gap-2 rounded-md border border-[#17261F]/15 px-3 py-1.5 focus-within:border-[#17261F]">
+          <Search size={15} className="text-[#17261F]/45" />
+          <span className="sr-only">Search customers with a balance</span>
+          <input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Name or phone"
+            className="w-40 bg-transparent text-sm outline-none placeholder:text-[#17261F]/45" />
+        </label>
+      </div>
+      {list.error && <p role="alert" className="m-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{list.error}</p>}
+      {rows === null ? (
+        <div className="space-y-2 p-4" aria-busy="true">{[0, 1].map(i => <div key={i} className="h-10 animate-pulse rounded bg-[#EAEFE7]" />)}</div>
+      ) : rows.length === 0 ? (
+        <EmptyState icon={CreditCard} compact title={term ? `Nobody with a balance matches “${term}”` : 'No outstanding customer credits.'}
+          text={term ? undefined : 'Every customer bill is fully paid.'} />
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[680px] text-left">
+            <thead>
+              <tr className="border-b border-[#17261F]/15 text-sm text-[#17261F]/60">
+                <th className="px-4 py-3 font-medium">Customer</th>
+                <th className="px-4 py-3 text-right font-medium">Total purchases</th>
+                <th className="px-4 py-3 text-right font-medium">Total paid</th>
+                <th className="px-4 py-3 text-right font-medium">Outstanding</th>
+                <th className="px-4 py-3 text-right font-medium">Bills due</th>
+                <th className="px-4 py-3 text-right font-medium"><span className="sr-only">Details</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map(c => (
+                <tr key={c.id} className="border-b border-[#17261F]/10 last:border-b-0 hover:bg-[#F6F9F4]">
+                  <td className="px-4 py-3"><span className="font-semibold">{c.name}</span><span className="block text-xs tabular-nums text-[#17261F]/55">{formatPhone(c.phone)}</span></td>
+                  <td className="px-4 py-3 text-right tabular-nums">{inr(c.total_purchases)}</td>
+                  <td className="px-4 py-3 text-right tabular-nums">{inr(c.total_paid)}</td>
+                  <td className="font-display px-4 py-3 text-right text-base font-extrabold tabular-nums text-[#B42318]">{inr(c.outstanding)}</td>
+                  <td className="px-4 py-3 text-right tabular-nums">{c.outstanding_bills}</td>
+                  <td className="px-4 py-3 text-right">
+                    <button onClick={() => setOpenId(c.id)} className={`rounded-md border border-[#17261F]/20 px-3 py-1.5 text-sm font-semibold hover:bg-[#F6F9F4] ${FOCUS}`}>View details</button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {list.data && <Pagination page={list.page} pages={list.data.pages} onPage={list.setPage} busy={list.loading} label="Outstanding balances" />}
+      {openId !== null && <CustomerProfileModal customerId={openId} onClose={() => setOpenId(null)} onChanged={() => list.reload()} />}
+    </section>
+  );
+}
+
+/** Credit limits: how much each customer may owe (not money owed). Managed here with add, edit and delete. */
 type CreditCustomer = { id: number; name: string; phone: string | null; credit_limit: number };
 
 function CreditAccounts() {
@@ -198,20 +374,26 @@ function CreditAccounts() {
 
   return (
     <>
-      <header className="mb-8 flex flex-wrap items-end justify-between gap-4">
+      <header className="mb-6">
+        <h1 className="font-display flex items-center gap-3 text-3xl font-extrabold tracking-tight sm:text-4xl">
+          <HeadingIcon icon={CreditCard} />
+          Credit accounts
+        </h1>
+      </header>
+
+      <OutstandingBalances />
+
+      <div className="mb-3 flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="font-display flex items-center gap-3 text-4xl font-extrabold tracking-tight sm:text-5xl">
-            <Users className="h-9 w-9 text-[#17261F]/40" strokeWidth={1.75} />
-            Credit customers
-          </h1>
-          <p className="mt-2 text-[#17261F]/65">
+          <h2 className="font-display text-lg font-semibold">Credit limits</h2>
+          <p className="text-sm text-[#17261F]/65">
             {!list.data
               ? 'Loading…'
               : term
                 ? `${list.data.total} ${list.data.total === 1 ? 'match' : 'matches'}`
                 : list.data.total === 0
-                  ? 'Customers who buy on credit will be listed here.'
-                  : `${list.data.total} ${list.data.total === 1 ? 'customer' : 'customers'} buying on credit`}
+                  ? 'How much a customer may owe. A limit is not money owed.'
+                  : `${list.data.total} ${list.data.total === 1 ? 'customer has' : 'customers have'} a credit limit. A limit is how much they may owe, not money owed.`}
           </p>
         </div>
         {!readOnly && (
@@ -219,7 +401,7 @@ function CreditAccounts() {
             <Plus size={18} strokeWidth={2.5} /> Add customer
           </button>
         )}
-      </header>
+      </div>
 
       <Notice notice={notice} />
 
@@ -278,7 +460,7 @@ function CreditAccounts() {
           <div className="px-4 py-14 text-center">
             {!term ? (
               <>
-                <p className="font-display text-xl font-semibold">No credit customers yet</p>
+                <p className="font-display text-xl font-semibold">No credit limits set</p>
                 <p className="mt-1 text-sm text-[#17261F]/60">Add a customer and set how much they can owe you.</p>
               </>
             ) : (
@@ -329,62 +511,35 @@ function CreditAccounts() {
   );
 }
 
+/** Add or edit a credit customer with the shared customer form. Editing loads the full profile first, and saving
+ * sends only the changed fields (PATCH), so contact details are never blanked. */
 function CreditCustomerForm({ customer, onClose, onSaved }: {
   customer: CreditCustomer | null;
   onClose: () => void;
   onSaved: (message: string) => void;
 }) {
-  const [name, setName] = useState(customer?.name ?? '');
-  const [creditLimit, setCreditLimit] = useState(customer ? String(customer.credit_limit) : '');
-  const [phone, setPhone] = useState(sanitizeMobile(customer?.phone ?? ''));
+  const [full, setFull] = useState<Customer | null>(null);
   const [error, setError] = useState('');
-  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    if (!customer) return;
+    getJSON<CustomerProfile>(`/api/customers/${customer.id}`)
+      .then(p => p && setFull(p.customer))
+      .catch(e => setError(e instanceof Error ? e.message : 'Could not load the customer.'));
+  }, [customer]);
 
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError('');
-    const limit = Number(creditLimit);
-    if (!Number.isFinite(limit) || limit <= 0) return setError('Credit limit must be a positive number.');
-    if (phone && !isValidMobile(phone)) return setError('Enter a valid 10-digit mobile number starting with 6–9, or leave it blank.');
-    const cleanPhone = phone || null;
-
-    setSaving(true);
-    try {
-      const res = await fetch(customer ? `/api/customers/${customer.id}` : '/api/customers', {
-        method: customer ? 'PUT' : 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ name: name.trim(), credit_limit: limit, phone: cleanPhone }),
-      });
-      if (res.ok) onSaved(customer ? `${name.trim()} was updated.` : `${name.trim()} was added.`);
-      else setError(await errorMessage(res, res.status === 403 ? 'You do not have permission to change customers.' : 'Could not save the customer.'));
-    } catch {
-      setError('Could not reach the server.');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <Modal title={customer ? 'Edit customer' : 'Add customer'} onClose={() => !saving && onClose()}>
-      <form onSubmit={submit} className="space-y-4 p-6">
-        <div>
-          <label htmlFor="cu-name" className="mb-1.5 block text-sm font-semibold">Customer name</label>
-          <input id="cu-name" required maxLength={200} value={name} onChange={e => setName(e.target.value)} className={INPUT} autoFocus />
-        </div>
-        <div>
-          <label htmlFor="cu-phone" className="mb-1.5 block text-sm font-semibold">
-            Mobile number <span className="font-normal text-[#17261F]/55">(optional)</span>
-          </label>
-          <PhoneInput id="cu-phone" value={phone} onChange={setPhone} />
-        </div>
-        <div>
-          <label htmlFor="cu-limit" className="mb-1.5 block text-sm font-semibold">Credit limit (₹)</label>
-          <input id="cu-limit" required type="number" min="1" step="any" value={creditLimit} onChange={e => setCreditLimit(e.target.value)} className={`${INPUT} tabular-nums`} />
-        </div>
-        {error && <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>}
-        <button type="submit" disabled={saving} className={`w-full ${PRIMARY_BTN}`}>{saving ? 'Saving…' : 'Save customer'}</button>
-      </form>
-    </Modal>
-  );
+  if (!customer) {
+    return <CustomerFormModal title="Add credit customer" customer={null} endpoint="/api/customers" method="POST" creditLimit="required"
+      onClose={onClose} onSaved={(_c, m) => onSaved(m)} />;
+  }
+  if (!full) {
+    return (
+      <Modal title="Edit customer" onClose={onClose}>
+        {error
+          ? <p role="alert" className="m-6 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>
+          : <p className="px-6 py-10 text-center text-[#17261F]/60" aria-busy="true">Loading customer…</p>}
+      </Modal>
+    );
+  }
+  return <CustomerFormModal title={`Edit ${full.name}`} customer={full} endpoint={`/api/customers/${full.id}`} method="PATCH"
+    creditLimit="required" onClose={onClose} onSaved={(_c, m) => onSaved(m)} />;
 }

@@ -43,8 +43,8 @@ from alembic.config import Config  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy import text  # noqa: E402
 
-import models  # noqa: E402
-from database import SessionLocal, engine  # noqa: E402
+from app import models
+from app.db.session import SessionLocal, engine
 
 PASSWORD = "password123"
 _HASH = bcrypt.hashpw(PASSWORD.encode(), bcrypt.gensalt(rounds=4)).decode()
@@ -83,6 +83,17 @@ def clean_tables():
                     'return_request.created', 'return_request', '{}'::jsonb, 'normal',
                     '["Store Manager", "Owner"]'::jsonb, true, true, now())
         """))
+        # ... and the Store / Godown locations that migration 0025 creates
+        conn.execute(text("INSERT INTO stock_locations (id, code, name) VALUES (1, 'STORE', 'Store'), (2, 'GODOWN', 'Godown')"))
+        conn.execute(text("SELECT setval(pg_get_serial_sequence('stock_locations', 'id'), 2)"))
+
+
+@pytest.fixture(autouse=True)
+def fresh_ai_status():
+    """The AI status is remembered per API process; every test starts unverified."""
+    from app.services import ai
+    ai._state.update(status=None, detail=None, checked_at=None, key=None)
+    yield
 
 
 @pytest.fixture
@@ -107,7 +118,7 @@ def make_user(db):
 
 @pytest.fixture
 def app():
-    from main import app as fastapi_app
+    from app.main import app as fastapi_app
     yield fastapi_app
     fastapi_app.dependency_overrides.clear()
 
@@ -130,13 +141,17 @@ def login(app, make_user):
     }
     clients = []
 
-    def _login(key: str, email: str | None = None) -> TestClient:
+    def _login(key: str, email: str | None = None, open_shift: bool = True) -> TestClient:
+        """A Cashier clocks in (opening cash 0) unless open_shift=False: cashiers bill only during a shift."""
         role, pages = roles[key]
         email = email or f"{key}@test.local"
         make_user(email, role, pages)
         c = TestClient(app)
         r = c.post("/api/login", json={"email": email, "password": PASSWORD})
         assert r.status_code == 200, r.text
+        if role == "Cashier" and open_shift:
+            r = c.post("/api/shifts/open", json={"opening_cash": 0})
+            assert r.status_code == 201, r.text
         clients.append(c)
         return c
 
@@ -147,7 +162,7 @@ def login(app, make_user):
 
 # ------------------------------------------------------------------ shared by the AI finance tests
 
-import finance  # noqa: E402
+from app.services import finance
 from datetime import timedelta  # noqa: E402
 
 TODAY = finance.today_ist()
@@ -193,13 +208,13 @@ def books(db, login):
 def claude(monkeypatch):
     """Point the real Anthropic SDK at a stand-in transport (tests/fake_claude.py); returns (install, recorder)."""
     import anthropic
-    import ai
+    from app.services import ai
     from tests import fake_claude as fc
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key-not-real")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-api03-TEST-ONLY-not-a-real-key-0000000000000000000000")
     rec = fc.Recorder()
 
     def install(reply):
         monkeypatch.setattr(ai, "_client", anthropic.AsyncAnthropic(
-            api_key="test-key-not-real", base_url="https://claude.test", max_retries=0,
+            api_key="sk-ant-api03-TEST-ONLY-not-a-real-key-0000000000000000000000", base_url="https://claude.test", max_retries=0,
             http_client=anthropic.DefaultAsyncHttpxClient(transport=fc.transport(reply, rec))))
     return install, rec

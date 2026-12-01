@@ -1,9 +1,10 @@
 'use client';
 
+import { EmptyState } from '@/components/ui';
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
-import { CheckCheck, Search } from 'lucide-react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { CheckCheck, Search, BellOff } from 'lucide-react';
 import { dateTime, getJSON } from '@/lib/billing';
 import { usePagedList } from '@/lib/pagination';
 import { Pagination } from '@/components/pagination';
@@ -21,7 +22,9 @@ const TYPE_LABEL: Record<string, string> = { return_request: 'Product return' };
 export default function AlertsPage() {
   const router = useRouter();
   const [summary, setSummary] = useState<Summary | null>(null);
-  const [f, setF] = useState<Filters>(EMPTY);
+  const params = useSearchParams();
+  // ?alert_type=&status= (e.g. the dashboard's Pending Returns card) opens the list already filtered
+  const [f, setF] = useState<Filters>(() => ({ ...EMPTY, alert_type: params.get('alert_type') ?? '', status: params.get('status') ?? '' }));
   const [term, setTerm] = useState('');
   const [error, setError] = useState('');
 
@@ -108,7 +111,8 @@ export default function AlertsPage() {
 
         {(error || list.error) && <div className="p-4"><ErrorBox message={error || list.error} onRetry={() => load()} /></div>}
         {rows === null ? <div className="p-4"><Skeleton rows={4} h="h-10" /></div> : rows.length === 0 ? (
-          <p className="px-5 py-14 text-center text-sm text-[#17261F]/60">{filtered ? 'No alerts match these filters.' : 'No alerts yet. Return requests from cashiers will appear here.'}</p>
+          <EmptyState icon={BellOff} title={filtered ? 'No alerts match these filters' : 'No alerts yet'}
+            text={filtered ? 'Try another status or priority.' : 'Return requests from cashiers will appear here.'} />
         ) : (
           <div className="overflow-x-auto">
             <table className="m-hide-1 m-hide-3 m-hide-4 m-hide-5 m-hide-7 m-hide-9 w-full text-left text-sm sm:min-w-[960px]">

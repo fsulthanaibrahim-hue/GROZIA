@@ -5,7 +5,7 @@ from datetime import date
 
 import pytest
 
-import models
+from app import models
 
 ENVELOPE = {"items", "total", "page", "page_size", "pages"}
 

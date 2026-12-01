@@ -54,25 +54,27 @@ export function DateStepper({ value, onChange, id = 'date' }: { value: string; o
   );
 }
 
-export type Range = { preset: 'today' | 'week' | 'month' | 'custom'; from: string; to: string };
+export type Range = { preset: 'today' | 'yesterday' | 'last7' | 'last30' | 'month' | 'custom'; from: string; to: string };
 
+/** Shop dates (IST). "Last 7 days" and "Last 30 days" include today. */
 export function rangeFor(preset: Range['preset'], from?: string, to?: string): Range {
   const today = todayIST();
   if (preset === 'today') return { preset, from: today, to: today };
-  if (preset === 'week') {
-    const dow = (new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7; // Monday = 0
-    return { preset, from: addDays(today, -dow), to: today };
-  }
+  if (preset === 'yesterday') { const y = addDays(today, -1); return { preset, from: y, to: y }; }
+  if (preset === 'last7') return { preset, from: addDays(today, -6), to: today };
+  if (preset === 'last30') return { preset, from: addDays(today, -29), to: today };
   if (preset === 'month') return { preset, from: `${today.slice(0, 8)}01`, to: today };
   return { preset, from: from ?? today, to: to ?? today };
 }
 
 export function RangePicker({ value, onChange }: { value: Range; onChange: (r: Range) => void }) {
-  const presets: [Range['preset'], string][] = [['today', 'Today'], ['week', 'This week'], ['month', 'This month'], ['custom', 'Custom']];
+  const presets: [Range['preset'], string][] = [
+    ['today', 'Today'], ['yesterday', 'Yesterday'], ['last7', 'Last 7 days'], ['last30', 'Last 30 days'], ['month', 'This month'], ['custom', 'Custom'],
+  ];
   const invalid = value.preset === 'custom' && value.to < value.from;
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <div role="group" aria-label="Period" className="inline-flex rounded-lg border border-[#17261F]/15 bg-white p-1">
+      <div role="group" aria-label="Period" className="inline-flex flex-wrap rounded-lg border border-[#17261F]/15 bg-white p-1">
         {presets.map(([p, label]) => (
           <button key={p} aria-pressed={value.preset === p} onClick={() => onChange(rangeFor(p, value.from, value.to))}
             className={`rounded-md px-3 py-1.5 text-sm font-semibold ${FOCUS} ${value.preset === p ? 'bg-[#17261F] text-[#EAEFE7]' : 'text-[#17261F]/70 hover:bg-[#F6F9F4]'}`}>

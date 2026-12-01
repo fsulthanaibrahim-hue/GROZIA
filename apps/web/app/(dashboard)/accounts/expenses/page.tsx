@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { Plus, Pencil, Ban } from 'lucide-react';
 import { dateTime, inr } from '@/lib/billing';
-import { usePagedList } from '@/lib/pagination';
+import { useDebounced, usePagedList } from '@/lib/pagination';
 import { Pagination } from '@/components/pagination';
 import { EXPENSE_CATEGORIES, Expense, PAYMENT_MODES, longDate, send, todayIST } from '@/lib/accounts';
 import { FOCUS, INPUT, Modal, PRIMARY_BTN, SECONDARY_BTN } from '@/components/billing';
@@ -15,14 +15,19 @@ export default function ExpensesPage() {
   const [range, setRange] = useState<Range>(rangeFor('month'));
   const [category, setCategory] = useState('');
   const [showVoid, setShowVoid] = useState(false);
+  const [mode, setMode] = useState('');
+  const [search, setSearch] = useState('');
+  const term = useDebounced(search.trim(), 300);
   const [editing, setEditing] = useState<Expense | 'new' | null>(null);
   const [voiding, setVoiding] = useState<Expense | null>(null);
 
   // Period, category and "show voided" are applied by the server; the header totals cover the whole period.
-  const list = usePagedList<Expense, { active_count: number; active_total: number }>(`${range.from}|${range.to}|${category}|${showVoid}`, (page, size) => {
+  const list = usePagedList<Expense, { active_count: number; active_total: number }>(`${range.from}|${range.to}|${category}|${showVoid}|${mode}|${term}`, (page, size) => {
       if (range.to < range.from) return null;
       const p = new URLSearchParams({ date_from: range.from, date_to: range.to, include_void: String(showVoid), page: String(page), page_size: String(size) });
       if (category) p.set('category', category);
+      if (mode) p.set('payment_mode', mode);
+      if (term) p.set('search', term);
       return `/api/accounts/expenses?${p}`;
     });
   const rows = list.items;
@@ -43,6 +48,15 @@ export default function ExpensesPage() {
             <option value="">All categories</option>
             {Object.entries(EXPENSE_CATEGORIES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
+        </label>
+        <label className="flex items-center gap-2 text-sm">Paid by
+          <select value={mode} onChange={e => setMode(e.target.value)} className={SMALL_INPUT}>
+            <option value="">Any method</option>
+            {Object.entries(PAYMENT_MODES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+          </select>
+        </label>
+        <label className="flex items-center gap-2 text-sm"><span className="sr-only">Search expenses</span>
+          <input type="search" value={search} maxLength={100} onChange={e => setSearch(e.target.value)} placeholder="Search description" className={`${SMALL_INPUT} w-48`} />
         </label>
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={showVoid} onChange={e => setShowVoid(e.target.checked)} className="h-4 w-4 accent-[#17261F]" /> Show voided

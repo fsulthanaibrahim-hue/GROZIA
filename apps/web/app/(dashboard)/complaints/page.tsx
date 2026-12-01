@@ -8,6 +8,7 @@ import { useDebounced, usePagedList } from '@/lib/pagination';
 import { Pagination } from '@/components/pagination';
 import { Modal, FOCUS, INPUT, PRIMARY_BTN, SECONDARY_BTN } from '@/components/billing';
 import { Notice, useNotice } from '@/components/notice';
+import { HeadingIcon, EmptyState } from '@/components/ui';
 
 type Status = 'open' | 'replied' | 'resolved';
 type Complaint = { id: number; customer: string; issue: string; category: string; status: Status; created_at: string | null };
@@ -93,8 +94,8 @@ export default function ComplaintsPage() {
       <div className="mx-auto max-w-3xl">
         <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h1 className="font-display flex items-center gap-3 text-4xl font-extrabold tracking-tight sm:text-5xl">
-              <MessageSquare className="h-9 w-9 text-[#17261F]/40" strokeWidth={1.75} />
+            <h1 className="font-display flex items-center gap-3 text-3xl font-extrabold tracking-tight sm:text-4xl">
+              <HeadingIcon icon={MessageSquare} />
               Complaints
             </h1>
             <p className="mt-2 text-[#17261F]/65">
@@ -140,11 +141,9 @@ export default function ComplaintsPage() {
             {[0, 1, 2].map(i => <div key={i} className="h-20 animate-pulse rounded-lg bg-white/70" />)}
           </div>
         ) : visible.length === 0 ? (
-          <div className="rounded-lg border border-[#17261F]/15 bg-white px-4 py-14 text-center">
-            <p className="font-display text-xl font-semibold">{counts.all === 0 ? 'No complaints logged' : 'No complaints match'}</p>
-            <p className="mt-1 text-sm text-[#17261F]/60">
-              {counts.all === 0 ? 'When a customer reports a problem, log it here to track it.' : 'Try another status or search.'}
-            </p>
+          <div className="rounded-2xl border border-[#17261F]/10 bg-white shadow-[var(--shadow-card)]">
+            <EmptyState icon={MessageSquare} title={counts.all === 0 ? 'No complaints logged' : 'No complaints match'}
+              text={counts.all === 0 ? 'When a customer reports a problem, log it here to track it.' : 'Try another status or search.'} />
           </div>
         ) : (
           <ul className="overflow-hidden rounded-lg border border-[#17261F]/15 bg-white">

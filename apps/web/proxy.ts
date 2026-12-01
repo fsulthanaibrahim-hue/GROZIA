@@ -37,5 +37,6 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/((?!_next/static|_next/image|favicon.ico).*)'],
+  // public/images holds the app's own photos (dashboard, login): served to everyone, like the favicon.
+  matcher: ['/((?!_next/static|_next/image|favicon.ico|images/).*)'],
 };

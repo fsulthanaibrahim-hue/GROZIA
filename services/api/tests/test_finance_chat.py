@@ -3,11 +3,11 @@ delete, ownership), follow-up memory, role-based tools and agreement with the Ac
 import json
 from datetime import date, timedelta
 
-import ai_finance
-import finance
-import finance_insights as fin
-import finance_reports
-import models
+from app.services import ai_finance
+from app.services import finance
+from app.services import finance_insights as fin
+from app.services import finance_reports
+from app import models
 from tests import fake_claude as fc
 from tests.conftest import TODAY
 from tests.test_finance_insights import events
@@ -143,3 +143,21 @@ def test_question_validation_and_rate_limit(books, claude, db):
     db.commit()
     r = acc.post("/api/ai/finance/ask", json={"question": "What are today's sales?"})
     assert r.status_code == 429 and "30 questions" in r.json()["detail"]
+
+
+def test_conversation_list_pages(books, db, login):
+    """With ?page the list is paged over every conversation (newest first, none lost or repeated); without it, unchanged."""
+    acc = books["acc"]
+    me = db.query(models.User).filter(models.User.email == acc.get("/api/me").json()["email"]).one()
+    for i in range(23):
+        db.add(models.AIConversation(user_id=me.id, topic="finance", title=f"Chat {i:02d}"))
+        db.commit()
+    first = acc.get("/api/ai/finance/conversations?page=1&page_size=10").json()
+    assert (first["total"], first["pages"], len(first["items"])) == (23, 3, 10)
+    ids = [c["id"] for p in (1, 2, 3) for c in acc.get(f"/api/ai/finance/conversations?page={p}&page_size=10").json()["items"]]
+    assert len(ids) == len(set(ids)) == 23
+    assert acc.get("/api/ai/finance/conversations?page=9&page_size=10").json()["page"] == 3  # clamped to the last page
+    assert isinstance(acc.get("/api/ai/finance/conversations").json(), list)  # old callers still get a plain list
+    assert acc.get("/api/ai/finance/conversations?page=1&page_size=7").status_code == 422
+    other = login("accountant", "acc9@test.local")
+    assert other.get("/api/ai/finance/conversations?page=1&page_size=10").json()["total"] == 0  # only your own

@@ -5,8 +5,8 @@ from decimal import Decimal
 import pytest
 from fastapi.testclient import TestClient
 
-import models
-from billing import allocate_bill_discount
+from app import models
+from app.services.billing import allocate_bill_discount
 
 
 @pytest.fixture
@@ -190,7 +190,7 @@ def test_shop_profile_comes_from_environment(login, monkeypatch):
 
 def test_product_gst_rate(login):
     owner = login("owner")
-    assert owner.post("/api/products", json={"name": "Soap", "category": "Personal care", "price": 40, "gst_rate": 18}).status_code == 200
+    assert owner.post("/api/products", json={"name": "Soap", "category": "Grocery", "price": 40, "gst_rate": 18}).status_code == 200
     assert owner.get("/api/products").json()[0]["gst_rate"] == 18.0
     assert owner.post("/api/products", json={"name": "X", "category": "Y", "price": 1, "gst_rate": 101}).status_code == 422
 

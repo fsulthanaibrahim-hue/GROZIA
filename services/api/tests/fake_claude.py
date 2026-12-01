@@ -82,6 +82,10 @@ def transport(reply: Callable[[dict, int], httpx.Response], recorder: Recorder |
     calls = {"n": 0}
 
     def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET" and request.url.path.startswith("/v1/models/"):  # the free connection check
+            model_id = request.url.path.rsplit("/", 1)[-1]
+            return httpx.Response(200, json={"type": "model", "id": model_id, "display_name": "Claude (test)",
+                                             "created_at": "2026-01-01T00:00:00Z"})
         body = json.loads(request.content)
         if recorder is not None:
             recorder.requests.append({"body": body, "headers": dict(request.headers)})
@@ -185,6 +189,7 @@ class ScriptedBrain:
                                      "Please contact your administrator if you need access.")], stream=stream)
             return respond([tool_use(tool, args)], "tool_use", stream=stream)
         rules = [
+            (("expir", "best before"), "get_expiry_report", {"status": "at_risk"}),
             (("inventory summary", "stock situation"), "get_stock_health", {}),
             (("stock movements",), "get_stock_movements", rng),
             (("insufficient",), "get_demand_forecast", {"trend": "insufficient"}),
@@ -278,6 +283,12 @@ class ScriptedBrain:
         if "urgent_or_high_unread" in d:
             lines = "\n".join(f"- {n['title']}" for n in items)
             return f"You have {d['unread']} unread notification(s)." + ("\n" + lines if items else "")
+        if "summary_all_products" in d:
+            s = d["summary_all_products"]
+            head = (f"Expiry check: {s['expired']['units']} unit(s) expired, {s['expiring_today']['units']} expire today, "
+                    f"{s['expiring_soon']['units']} within 7 days; {s['no_expiry']['units'] + d['units_without_batch']} unit(s) have no expiry date recorded.")
+            lines = "\n".join(f"- **{i['product']}** batch {i['batch_number']}: {i['remaining_quantity']} unit(s), expires {i['expires_on']}" for i in items)
+            return head + ("\n" + lines if items else " No batch is expired or expiring within 7 days.")
         if "by_type" in d and "period" in d:
             lines = "\n".join(f"- {m['at']}: **{m['product']}** {m['type']} {m['change']:+d} (now {m['stock_after']})" for m in items)
             return f"{d['matching']} stock movement(s) for {d['period']['label']}." + ("\n" + lines if items else "")

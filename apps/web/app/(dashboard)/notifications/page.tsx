@@ -1,19 +1,27 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
-import { Bell, CheckCheck } from 'lucide-react';
-import { dateTime } from '@/lib/billing';
+import { Bell, CheckCheck, BellOff, Loader2, Megaphone } from 'lucide-react';
+import { dateTime, getJSON } from '@/lib/billing';
+import { send } from '@/lib/accounts';
+import { useCurrentUser } from '@/lib/user-context';
+import { INPUT, PRIMARY_BTN } from '@/components/billing';
 import { usePagedList } from '@/lib/pagination';
 import { FOCUS, SECONDARY_BTN } from '@/components/billing';
 import { Pagination } from '@/components/pagination';
 import { CARD, ErrorBox, Skeleton } from '@/components/accounts-ui';
+import { HeadingIcon, EmptyState } from '@/components/ui';
 
 type Note = { id: number; kind: string; title: string; body: string | null; link: string | null; priority: string; created_at: string; read: boolean };
 
 /** Every notification for the signed-in user (the header bell shows only the latest few). */
 export default function NotificationsPage() {
   const router = useRouter();
+  const me = useCurrentUser();
+  // the Owner / Store Manager (who review returns) can message the cashiers; the API checks the same rule
+  const canMessage = (me?.role === 'Owner' || me?.role === 'Store Manager') && (me?.pages ?? []).includes('alerts');
+  const [composing, setComposing] = useState(false);
   const [unreadOnly, setUnreadOnly] = useState(false);
   const list = usePagedList<Note>(String(unreadOnly), (page, size) =>
     `/api/notifications?unread_only=${unreadOnly}&page=${page}&page_size=${size}`);
@@ -24,12 +32,17 @@ export default function NotificationsPage() {
     window.dispatchEvent(new Event('grozia:notifications')); // keep the bell's count in step
   };
 
-  const open = async (n: Note) => {
-    if (!n.read) {
-      await fetch(`/api/notifications/${n.id}/read`, { method: 'POST', credentials: 'include' }).catch(() => {});
-      changed();
+  // One click at a time; the clicked row shows "Opening…" until the new page arrives.
+  const [navigating, startNavigation] = useTransition();
+  const [openingId, setOpeningId] = useState<number | null>(null);
+  const open = (n: Note) => {
+    if (navigating) return;
+    if (!n.read) {  // in the background: navigation does not wait for it
+      fetch(`/api/notifications/${n.id}/read`, { method: 'POST', credentials: 'include', keepalive: true }).catch(() => {}).finally(changed);
     }
-    if (n.link) router.push(n.link);
+    if (!n.link) return;  // a page this user can open is chosen by the server; none -> just marked read
+    setOpeningId(n.id);
+    startNavigation(() => router.push(n.link!));
   };
 
   const readAll = async () => {
@@ -42,10 +55,18 @@ export default function NotificationsPage() {
       <div className="mx-auto max-w-4xl px-4 pb-10 pt-6 sm:px-6 lg:px-8">
         <header className="mb-5 flex flex-wrap items-end justify-between gap-3">
           <h1 className="font-display flex items-center gap-3 text-3xl font-extrabold tracking-tight sm:text-4xl">
-            <Bell className="h-8 w-8 text-[#17261F]/40" strokeWidth={1.75} /> Notifications
+            <HeadingIcon icon={Bell} /> Notifications
           </h1>
-          <button onClick={readAll} className={`${SECONDARY_BTN} px-3 py-2 text-sm`}><CheckCheck size={16} /> Mark all read</button>
+          <div className="flex flex-wrap gap-2">
+            {canMessage && (
+              <button onClick={() => setComposing(c => !c)} aria-expanded={composing} className={`${SECONDARY_BTN} px-3 py-2 text-sm`}>
+                <Megaphone size={16} /> Message staff
+              </button>
+            )}
+            <button onClick={readAll} className={`${SECONDARY_BTN} px-3 py-2 text-sm`}><CheckCheck size={16} /> Mark all read</button>
+          </div>
         </header>
+        {composing && <Composer onDone={() => setComposing(false)} />}
 
         <div role="group" aria-label="Show" className="mb-4 flex gap-2">
           {([[false, 'All'], [true, 'Unread']] as const).map(([v, label]) => (
@@ -59,17 +80,25 @@ export default function NotificationsPage() {
         {list.error && <ErrorBox message={list.error} onRetry={list.reload} />}
         <section className={`${CARD} overflow-hidden`} aria-label="Notifications">
           {notes === null ? <div className="p-4"><Skeleton rows={4} h="h-12" /></div> : notes.length === 0 ? (
-            <p className="px-5 py-14 text-center text-sm text-[#17261F]/60">{unreadOnly ? 'You are all caught up.' : 'No notifications yet.'}</p>
+            <EmptyState icon={unreadOnly ? CheckCheck : BellOff} title={unreadOnly ? 'You are all caught up' : 'No notifications yet'}
+              text={unreadOnly ? 'Every notification has been read.' : 'Updates about returns, shifts, low stock and messages from your manager appear here.'} />
           ) : (
             <ul className="divide-y divide-[#17261F]/8">
               {notes.map(n => (
                 <li key={n.id}>
-                  <button onClick={() => open(n)} className={`flex w-full gap-3 px-5 py-3.5 text-left hover:bg-[#F6F9F4] ${FOCUS} ${n.read ? '' : 'bg-[#F2B705]/8'}`}>
+                  <button onClick={() => open(n)} disabled={navigating && openingId !== n.id} aria-busy={navigating && openingId === n.id}
+                    className={`flex w-full gap-3 px-5 py-3.5 text-left hover:bg-[#F6F9F4] disabled:opacity-60 ${FOCUS} ${n.read ? '' : 'bg-[#F2B705]/8'}`}>
                     <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${n.read ? 'bg-transparent' : n.priority === 'high' || n.priority === 'urgent' ? 'bg-[#C8321E]' : 'bg-[#17261F]'}`} aria-hidden="true" />
                     <span className="min-w-0 flex-1">
                       <span className={`block ${n.read ? '' : 'font-semibold'}`}>{n.title}</span>
                       {n.body && <span className="mt-0.5 block text-sm text-[#17261F]/65">{n.body}</span>}
                       <span className="mt-0.5 block text-xs text-[#17261F]/50">{dateTime(n.created_at)}{!n.read && <span className="sr-only"> (unread)</span>}</span>
+                      {!n.link && <span className="mt-0.5 block text-xs italic text-[#17261F]/45">Nothing to open for your role</span>}
+                      {navigating && openingId === n.id && (
+                        <span role="status" className="mt-1 flex items-center gap-1.5 text-xs font-semibold text-[#1F7A4D]">
+                          <Loader2 size={13} className="animate-spin" aria-hidden="true" /> Opening…
+                        </span>
+                      )}
                     </span>
                   </button>
                 </li>
@@ -82,5 +111,61 @@ export default function NotificationsPage() {
         </section>
       </div>
     </div>
+  );
+}
+
+
+/** A short message from the Owner / Store Manager to every cashier or one staff member (one notification each). */
+function Composer({ onDone }: { onDone: () => void }) {
+  const [people, setPeople] = useState<{ id: number; email: string; role: string }[]>([]);
+  const [to, setTo] = useState('cashiers');
+  const [title, setTitle] = useState('');
+  const [body, setBody] = useState('');
+  const [important, setImportant] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
+  useEffect(() => {
+    getJSON<{ id: number; email: string; role: string }[]>('/api/notifications/recipients').then(r => r && setPeople(r)).catch(() => {});
+  }, []);
+  const sendIt = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (title.trim().length < 3) { setResult({ ok: false, text: 'Write a title of at least 3 characters.' }); return; }
+    setBusy(true);
+    const r = await send<{ sent: number }>('/api/notifications/messages', 'POST',
+      { to: to === 'cashiers' ? 'cashiers' : Number(to), title: title.trim(), body: body.trim() || null, important });
+    setBusy(false);
+    if (!r.ok) { setResult({ ok: false, text: r.error }); return; }
+    setResult({ ok: true, text: `Sent to ${r.data.sent} ${r.data.sent === 1 ? 'person' : 'people'}.` });
+    setTitle('');
+    setBody('');
+  };
+  return (
+    <form onSubmit={sendIt} className={`${CARD} mb-5 space-y-3 p-5`} aria-label="Message staff">
+      <div className="grid gap-3 sm:grid-cols-[200px_minmax(0,1fr)]">
+        <div>
+          <label htmlFor="msg-to" className="mb-1 block text-sm font-semibold">To</label>
+          <select id="msg-to" value={to} onChange={e => setTo(e.target.value)} className={INPUT}>
+            <option value="cashiers">All cashiers</option>
+            {people.map(p => <option key={p.id} value={p.id}>{p.email} ({p.role})</option>)}
+          </select>
+        </div>
+        <div>
+          <label htmlFor="msg-title" className="mb-1 block text-sm font-semibold">Title</label>
+          <input id="msg-title" value={title} maxLength={120} onChange={e => setTitle(e.target.value)} placeholder="For example: Count the drawer at 6 pm" className={INPUT} />
+        </div>
+      </div>
+      <div>
+        <label htmlFor="msg-body" className="mb-1 block text-sm font-semibold">Message <span className="font-normal text-[#17261F]/55">(optional)</span></label>
+        <textarea id="msg-body" rows={2} maxLength={480} value={body} onChange={e => setBody(e.target.value)} className={INPUT} />
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={important} onChange={e => setImportant(e.target.checked)} className="h-4 w-4 accent-[#17261F]" /> Mark as important</label>
+        <div className="flex gap-2">
+          <button type="button" onClick={onDone} className={`${SECONDARY_BTN} px-3 py-2 text-sm`}>Close</button>
+          <button type="submit" disabled={busy} className={`${PRIMARY_BTN} px-3 py-2 text-sm`}>{busy ? 'Sending…' : 'Send'}</button>
+        </div>
+      </div>
+      {result && <p role={result.ok ? 'status' : 'alert'} className={`rounded-md px-3 py-2 text-sm ${result.ok ? 'bg-[#E3F2E8] text-[#1F5A34]' : 'border border-red-200 bg-red-50 text-red-800'}`}>{result.text}</p>}
+    </form>
   );
 }

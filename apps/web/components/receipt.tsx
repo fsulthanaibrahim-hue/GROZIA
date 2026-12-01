@@ -137,6 +137,16 @@ const rate = (r: number) => `${Number(r.toFixed(2))}%`;
 
 function paymentRows(bill: Bill): [string, string][] {
   const rows: [string, string][] = [['Payment', `${PAYMENT_LABEL[bill.payment_method]} · ${bill.payment_status.toUpperCase()}`]];
+  if (bill.payment_method === 'split') { // each part as recorded at the till
+    for (const p of bill.payments ?? []) {
+      rows.push([`  ${PAYMENT_LABEL[p.method]}`, money(p.amount) + (p.reference ? ` (ref ${p.reference})` : '')]);
+      if (p.tendered !== null && p.change !== null) {
+        rows.push(['  Cash received', money(p.tendered)]);
+        rows.push(['  Change', money(p.change)]);
+      }
+    }
+    return rows;
+  }
   if (bill.payment_reference) rows.push(['Reference', bill.payment_reference]);
   if (bill.amount_tendered !== null && bill.change_due !== null) {
     rows.push(['Cash received', money(bill.amount_tendered)]);
@@ -208,7 +218,7 @@ function ThermalReceipt({ bill, shop, narrow, duplicate }: { bill: Bill; shop: S
       {bill.discount_total > 0 && <Row left="Discount" right={`-${money(bill.discount_total)}`} />}
       <Row left="GRAND TOTAL" right={`₹${money(bill.total)}`} bold big />
       <Rule />
-      {bill.tax.rows.length > 0 && (
+      {bill.tax.rows.length > 0 && shop.show_tax_breakup !== false && (
         <>
           <div className="font-bold">GST included in price</div>
           {bill.tax.rows.map(r => (
@@ -230,6 +240,7 @@ function ThermalReceipt({ bill, shop, narrow, duplicate }: { bill: Bill; shop: S
       <Rule />
       <div className="text-center">
         {shop.footer && <div>{shop.footer}</div>}
+        {shop.terms && <div className="text-[0.85em]">{shop.terms}</div>}
         <div className="text-[0.9em]">Prices are inclusive of GST</div>
       </div>
     </div>
@@ -242,14 +253,19 @@ function A4Invoice({ bill, shop, duplicate }: { bill: Bill; shop: ShopProfile; d
     <div className="mx-auto w-full max-w-[186mm] bg-white text-[12px] leading-snug text-gray-900" style={{ fontFamily: "Arial, 'Helvetica Neue', sans-serif" }}>
       <div className="flex items-start justify-between gap-6">
         <div className="flex gap-3">
-          <GroziaLogo size={48} />
+          {shop.logo_url
+            // eslint-disable-next-line @next/next/no-img-element -- logo address set by the Owner in Settings; shown as-is
+            ? <img src={shop.logo_url} alt={`${shop.name} logo`} width={48} height={48} referrerPolicy="no-referrer" className="h-12 w-12 object-contain" />
+            : <GroziaLogo size={48} />}
           <div>
             <div className="text-[22px] font-bold tracking-wide text-[#17261F]">{shop.name.toUpperCase()}</div>
             <div className="text-[11px] text-gray-600">
               {shop.tagline && <div>{shop.tagline}</div>}
               {shop.address && <div>{shop.address}</div>}
               {shop.phone && <div>Phone: {shop.phone}</div>}
+              {shop.email && <div>Email: {shop.email}</div>}
               {shop.gstin && <div>GSTIN: {shop.gstin}</div>}
+              {shop.registration && <div>{shop.registration}</div>}
             </div>
           </div>
         </div>
@@ -303,7 +319,7 @@ function A4Invoice({ bill, shop, duplicate }: { bill: Bill; shop: ShopProfile; d
         </div>
       </div>
 
-      {bill.tax.rows.length > 0 && (
+      {bill.tax.rows.length > 0 && shop.show_tax_breakup !== false && (
         <div className="mt-5 break-inside-avoid">
           <div className="mb-1 text-[11px] text-gray-600">GST summary (prices are inclusive of GST)</div>
           <table className="border-collapse text-[11px]">
@@ -334,6 +350,7 @@ function A4Invoice({ bill, shop, duplicate }: { bill: Bill; shop: ShopProfile; d
       <div className="mt-4">{paymentRows(bill).map(([k, v]) => `${k}: ${v}`).join('  |  ')}</div>
       <div className="mt-6 text-[11px] text-gray-600">
         {shop.footer && <div>{shop.footer}</div>}
+        {shop.terms && <div>Terms: {shop.terms}</div>}
         <div>This is a computer-generated invoice.</div>
       </div>
     </div>

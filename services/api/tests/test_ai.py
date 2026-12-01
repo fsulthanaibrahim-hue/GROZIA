@@ -8,10 +8,10 @@ import anthropic
 import httpx2 as httpx  # the SDK's HTTP library (maintained fork of httpx); SDK-bound objects must come from it
 import pytest
 
-import ai
-import finance
-import insights_data as data
-import models
+from app.services import ai
+from app.services import finance
+from app.services import insights_data as data
+from app import models
 from tests import fake_claude as fc
 
 TODAY = finance.today_ist()
@@ -132,14 +132,14 @@ def test_who_can_use_ai_insights(shop, login):
 @pytest.fixture
 def claude(monkeypatch):
     """Install a stand-in Anthropic API; returns (set_reply, recorder)."""
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key-not-real")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-api03-TEST-ONLY-not-a-real-key-0000000000000000000000")
     rec = fc.Recorder()
     holder = {"reply": None}
 
     def install(reply):
         holder["reply"] = reply
         monkeypatch.setattr(ai, "_client", anthropic.AsyncAnthropic(
-            api_key="test-key-not-real", base_url="https://claude.test", max_retries=0,
+            api_key="sk-ant-api03-TEST-ONLY-not-a-real-key-0000000000000000000000", base_url="https://claude.test", max_retries=0,
             http_client=anthropic.DefaultAsyncHttpxClient(transport=fc.transport(reply, rec))))
     return install, rec
 
@@ -170,10 +170,10 @@ def test_without_a_key_figures_work_and_ai_says_how_to_turn_it_on(shop, login, m
     r = owner.get("/api/ai/insights").json()
     assert r["ai"]["configured"] is False and r["analysis"] is None and r["figures"]["comparison"]["current"]["gross_sales"] >= 664.0
     g = owner.post("/api/ai/insights/generate", json={"period": "week"})
-    assert g.status_code == 503 and "ANTHROPIC_API_KEY" in g.json()["detail"]
+    assert g.status_code == 503 and g.json()["detail"] == "AI is temporarily unavailable. The figures shown come from your store records."  # setup details: Settings only
     # without a key the chat still answers common questions from GROZIA's own lookups, labelled as AI-off answers
     r = owner.post("/api/ai/ask", json={"question": "What were today's sales?"})
-    assert r.status_code == 200 and "AI is off" in r.text and '"builtin": true' in r.text
+    assert r.status_code == 200 and '"builtin": true' in r.text and "ANTHROPIC" not in r.text
     assert owner.get("/api/health").json()["agent_enabled"] is False
 
 
@@ -217,9 +217,9 @@ def test_manager_analysis_never_includes_profit(shop, login, claude):
 @pytest.mark.parametrize("reply, status, text", [
     (lambda b, n: fc.respond([fc.text("not json")]), 502, "could not read"),
     (lambda b, n: fc.respond([fc.text("{}")], "refusal"), 502, "declined"),
-    (lambda b, n: httpx.Response(401, json={"type": "error", "error": {"type": "authentication_error", "message": "bad key"}}), 503, "rejected"),
+    (lambda b, n: httpx.Response(401, json={"type": "error", "error": {"type": "authentication_error", "message": "bad key"}}), 503, "could not sign in"),
     (lambda b, n: httpx.Response(429, json={"type": "error", "error": {"type": "rate_limit_error", "message": "slow down"}}), 429, "busy"),
-    (lambda b, n: httpx.Response(529, json={"type": "error", "error": {"type": "overloaded_error", "message": "overloaded"}}), 502, "problem"),
+    (lambda b, n: httpx.Response(529, json={"type": "error", "error": {"type": "overloaded_error", "message": "overloaded"}}), 502, "temporary problem"),
 ])
 def test_analysis_provider_failures_are_explained(shop, login, claude, db, reply, status, text):
     install, _ = claude
@@ -302,7 +302,7 @@ def test_provider_failure_during_a_question(shop, login, claude, db):
     install, _ = claude
     install(lambda b, n: httpx.Response(401, json={"type": "error", "error": {"type": "authentication_error", "message": "bad"}}))
     evts = events(login("owner").post("/api/ai/ask", json={"question": "What were today's total sales?"}))
-    assert evts[-1][0] == "error" and "was rejected" in evts[-1][1]["message"]
+    assert evts[-1][0] == "error" and "could not sign in" in evts[-1][1]["message"] and ".env" not in evts[-1][1]["message"]
     assert db.query(models.AIMessage).filter_by(role="assistant", status="error").count() == 1
 
 
@@ -382,6 +382,8 @@ def test_database_work_does_not_block_the_server(shop, db, monkeypatch, claude):
     real_snapshot, real_tool = data.snapshot, ai.run_tool
     monkeypatch.setattr(ai.data, "snapshot", lambda *a, **k: (time.sleep(0.6), real_snapshot(*a, **k))[1])
     monkeypatch.setattr(ai, "run_tool", lambda *a, **k: (time.sleep(0.6), real_tool(*a, **k))[1])
+    from app.api.endpoints import ai as ai_routes  # the routes call their own imported run_tool
+    monkeypatch.setattr(ai_routes, "run_tool", ai.run_tool)
 
     async def ticks_during(coro_factory):
         ticks, done = 0, False
@@ -400,10 +402,10 @@ def test_database_work_does_not_block_the_server(shop, db, monkeypatch, claude):
         return ticks
 
     async def generate():
-        await ai.generate_insights(ai.GenerateIn(period="today"), db, scope)
+        await ai_routes.generate_insights(ai.GenerateIn(period="today"), db, scope)
 
     async def ask():
-        resp = ai.ask(ai.AskIn(question="What were today's total sales?"), db, scope)
+        resp = ai_routes.ask(ai.AskIn(question="What were today's total sales?"), db, scope)
         async for _ in resp.body_iterator:
             pass
 

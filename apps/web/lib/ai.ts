@@ -49,7 +49,7 @@ export type Analysis = {
 
 export type InsightsResponse = { figures: Figures; analysis: Analysis | null; ai: { configured: boolean; model: string } };
 
-export type ChatMessage = { id?: number; role: 'user' | 'assistant'; content: string; status?: string; data_used?: string[] };
+export type ChatMessage = { id?: number; role: 'user' | 'assistant'; content: string; status?: string; data_used?: string[]; builtin?: boolean };
 
 /**
  * Ask a question; the answer streams back as Server-Sent Events from POST /api/ai/ask
@@ -63,7 +63,7 @@ export async function askAI(
     status?: (d: { text: string }) => void;
     text?: (d: { delta: string }) => void;
     reset?: () => void;
-    done?: (d: { message_id: number; status: string; data_used: string[] }) => void;
+    done?: (d: { message_id: number; status: string; data_used: string[]; builtin?: boolean }) => void;
     error?: (d: { message: string }) => void;
   },
   signal?: AbortSignal,

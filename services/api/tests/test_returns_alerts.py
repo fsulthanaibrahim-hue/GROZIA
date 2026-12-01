@@ -12,8 +12,8 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 
-import finance
-import models
+from app.services import finance
+from app import models
 from tests.conftest import PASSWORD
 
 

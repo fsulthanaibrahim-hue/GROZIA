@@ -1,5 +1,32 @@
 @import "tailwindcss";
 
+/* GROZIA design tokens (Tailwind v4): bg-ink, text-canvas, border-line, bg-fresh ... The existing hex classes in pages use
+   the same values, so both spellings always match. */
+@theme {
+  --color-ink: #17261f;        /* text, sidebar, primary buttons */
+  --color-canvas: #eaefe7;     /* page background (soft sage) */
+  --color-surface: #ffffff;    /* cards */
+  --color-mist: #f6f9f4;       /* hover rows, subtle fills */
+  --color-line: #17261f1f;     /* card borders */
+  --color-fresh: #1f7a4d;      /* grocery green: positive figures, success */
+  --color-fresh-soft: #e3f2e8;
+  --color-gold: #f2b705;       /* accent: active nav, highlights */
+  --color-danger: #c8321e;
+  --font-sans: "Figtree", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Bricolage Grotesque", "Figtree", system-ui, sans-serif;
+  --shadow-card: 0 1px 2px rgb(23 38 31 / 0.04), 0 4px 16px -8px rgb(23 38 31 / 0.10);
+}
+
+.font-display { font-family: var(--font-display); }
+
+/* Gentle entrance for cards and sections; nothing moves for people who ask for reduced motion. */
+@keyframes grozia-rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.animate-rise { animation: grozia-rise 0.35s ease-out both; }
+@media (prefers-reduced-motion: reduce) {
+  .animate-rise { animation: none; }
+  * { scroll-behavior: auto !important; }
+}
+
 /* Phones: tables keep their key columns and actions on screen; columns listed as m-hide-N on the <table>
    are hidden below 640 px and come back from tablet width (the table's sideways scroll stays as a fallback). */
 @media (max-width: 639.98px) {
@@ -28,5 +55,6 @@ body {
   color: #17261f;
   margin: 0;
   padding: 0;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
 }

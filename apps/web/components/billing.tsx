@@ -1,13 +1,11 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { X, Printer, ChevronDown, Receipt as ReceiptIcon, Download, Eye } from 'lucide-react';
+import { X, Printer, ChevronDown, Receipt as ReceiptIcon, Download, Eye, Share2, Ban } from 'lucide-react';
 import {
-  Bill, CustomerSummary, PAYMENT_LABEL, inr, dateTime, dateOnly, formatPhone, downloadBillPdf, discountInputError, DISCOUNT_NEGATIVE,
+  Bill, CustomerSummary, inr, dateTime, dateOnly, downloadBillPdf, discountInputError, DISCOUNT_NEGATIVE, paymentSummary, shareBill,
 } from '@/lib/billing';
 import { PaperSelect, PrintPortal, Receipt, usePaperSize, useShopProfile } from '@/components/receipt';
-import { Pagination } from '@/components/pagination';
-import { usePagedList } from '@/lib/pagination';
 import { send } from '@/lib/accounts';
 import { canPrintBills } from '@/lib/permissions';
 import { useCurrentUser } from '@/lib/user-context';
@@ -118,9 +116,12 @@ export const PRIMARY_BTN =
  * Printing is for cashiers only: other roles see the same bill with no print, PDF or paper controls, and the
  * hidden print area holds a notice instead of the receipt, so the browser's own Print can't output the bill.
  */
+/** The shop-local (IST) calendar day of a time: bills can be cancelled only on the day they were made. */
+const istDay = (iso: string) => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+
 export function BillModal({
-  bill, onClose, reprint = false, title, header, extraActions, dismissible = true, onPrinted, printAutoFocus = false,
-  printPrimary,
+  bill: initial, onClose, reprint = false, title, header, extraActions, dismissible = true, onPrinted, printAutoFocus = false,
+  printPrimary, onChanged,
 }: {
   bill: Bill;
   onClose: () => void;
@@ -134,13 +135,54 @@ export function BillModal({
   printAutoFocus?: boolean;
   /** Style Print as the main action (default: when there are no extra actions). */
   printPrimary?: boolean;
+  /** Called with the updated bill after it was cancelled here. */
+  onChanged?: (b: Bill) => void;
 }) {
   const shop = useShopProfile();
   const [paper, setPaper] = usePaperSize();
   const [pdfBusy, setPdfBusy] = useState(false);
   const [printBusy, setPrintBusy] = useState(false);
+  const [shareBusy, setShareBusy] = useState(false);
   const [error, setError] = useState('');
-  const canPrint = canPrintBills(useCurrentUser()?.role);
+  const [notice, setNotice] = useState('');
+  const [bill, setBill] = useState(initial);
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [reason, setReason] = useState('');
+  const [cancelBusy, setCancelBusy] = useState(false);
+  const me = useCurrentUser();
+  const cancelled = bill.payment_status === 'cancelled';
+  const canPrint = canPrintBills(me?.role) && !cancelled; // a cancelled bill is not a receipt
+  // Offered for today's paid bills: the Owner / Store Manager for any, a cashier for their own (the API also checks
+  // that it is from their current shift, that today's cash is not verified yet and that it has no return).
+  const canCancel = !cancelled && (me?.pages ?? []).includes('billing') && istDay(bill.created_at) === istDay(new Date().toISOString())
+    && (me?.role === 'Owner' || me?.role === 'Store Manager' || bill.cashier === me?.email)
+    && !(bill.returns ?? []).some(r => r.status !== 'cancelled');
+
+  const cancelBill = async () => {
+    setCancelBusy(true);
+    setError('');
+    const r = await send<Bill>(`/api/bills/${bill.id}/cancel`, 'POST', { reason: reason.trim() });
+    setCancelBusy(false);
+    if (!r.ok) { setError(r.error); return; }
+    setBill(r.data);
+    setCancelOpen(false);
+    onChanged?.(r.data);
+  };
+
+  const share = async () => {
+    setShareBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const how = await shareBill(bill, shop.name, paper);
+      if (how === 'whatsapp') setNotice('WhatsApp opened with the bill summary for the customer.');
+      if (how === 'shared') setNotice('Invoice shared.');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not share the bill.');
+    } finally {
+      setShareBusy(false);
+    }
+  };
 
   // The server checks the role (and records the print) before the print dialog opens.
   const print = async () => {
@@ -184,11 +226,55 @@ export function BillModal({
           <button onClick={download} disabled={pdfBusy} className={`flex-1 ${SECONDARY_BTN}`}>
             <Download size={18} /> {pdfBusy ? 'Preparing…' : 'Download PDF'}
           </button>
+          <button onClick={share} disabled={shareBusy} className={`flex-1 ${SECONDARY_BTN}`}>
+            <Share2 size={18} /> {shareBusy ? 'Preparing…' : 'Share'}
+          </button>
           {extraActions}
         </>
       ) : (extraActions ?? (dismissible ? <button onClick={onClose} className={`flex-1 ${SECONDARY_BTN}`}>Close</button> : undefined))}
     >
-      {header}
+      {cancelled ? (
+        <div role="status" className="border-b border-[#C8321E]/25 bg-[#FDECEA] px-6 py-3 text-sm text-[#7A1A0E]">
+          <p className="flex items-center gap-2 font-display text-base font-extrabold"><Ban size={18} /> Bill cancelled</p>
+          {bill.cancellation && (
+            <p className="mt-0.5">{dateTime(bill.cancellation.at)}{bill.cancellation.by ? ` by ${bill.cancellation.by}` : ''}: {bill.cancellation.reason}</p>
+          )}
+          <p className="mt-0.5 text-[#7A1A0E]/80">Not counted as a sale. The money was returned and the items were put back in stock.</p>
+        </div>
+      ) : header}
+      {(bill.payment_method === 'split' || bill.discount_approved_by) && !cancelled && (
+        <div className="border-b border-[#17261F]/10 px-6 py-2.5 text-sm">
+          {bill.payment_method === 'split' && <p><span className="text-[#17261F]/60">Paid by</span> <b>{paymentSummary(bill)}</b></p>}
+          {bill.discount_approved_by && <p className="text-[#17261F]/70">Discount approved by {bill.discount_approved_by}</p>}
+        </div>
+      )}
+      {canCancel && !cancelOpen && (
+        <div className="flex justify-end border-b border-[#17261F]/10 px-6 py-2">
+          <button onClick={() => { setCancelOpen(true); setReason(''); }}
+            className={`inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-sm font-semibold text-[#B42318] hover:bg-[#FDECEA] ${FOCUS}`}>
+            <Ban size={15} /> Cancel this bill
+          </button>
+        </div>
+      )}
+      {cancelOpen && (
+        <div className="border-b border-[#C8321E]/25 bg-[#FFF7F5] px-6 py-4">
+          <p className="font-semibold">Cancel bill {bill.bill_number}?</p>
+          <p className="mt-0.5 text-sm text-[#17261F]/70">
+            Give the customer back {inr(bill.total)} ({paymentSummary(bill)}). The items go back in stock and the bill stops counting
+            as a sale. This cannot be undone.
+          </p>
+          <label htmlFor="cancel-reason" className="mb-1 mt-3 block text-sm font-semibold">Reason</label>
+          <textarea id="cancel-reason" value={reason} onChange={e => setReason(e.target.value)} maxLength={500} rows={2} autoFocus
+            placeholder="For example: wrong items billed, customer changed their mind" className={INPUT} />
+          <div className="mt-3 flex flex-wrap justify-end gap-2">
+            <button onClick={() => setCancelOpen(false)} disabled={cancelBusy} className={SECONDARY_BTN}>Keep the bill</button>
+            <button onClick={cancelBill} disabled={cancelBusy || reason.trim().length < 3}
+              className={`flex items-center justify-center gap-2 rounded-md bg-[#B42318] px-4 py-2.5 font-semibold text-white hover:bg-[#8F1C13] disabled:opacity-50 ${FOCUS}`}>
+              {cancelBusy ? 'Cancelling…' : 'Cancel bill'}
+            </button>
+          </div>
+        </div>
+      )}
       {canPrint && (
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#17261F]/10 px-6 py-3">
           <PaperSelect value={paper} onChange={setPaper} />
@@ -196,6 +282,7 @@ export function BillModal({
         </div>
       )}
       {error && <p role="alert" className="mx-6 mt-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>}
+      {notice && <p role="status" className="mx-6 mt-3 rounded-md border border-[#1F7A4D]/25 bg-[#E3F2E8] px-3 py-2 text-sm text-[#1F5A34]">{notice}</p>}
       <div className="bg-[#EAEFE7] p-4 sm:p-6">
         <div className={`mx-auto overflow-x-auto bg-white shadow-sm ${paper === 'a4' ? 'p-6' : 'w-fit'}`}>
           <Receipt bill={bill} shop={shop} paper={paper} duplicate={reprint} />
@@ -231,6 +318,19 @@ export function StatGrid({ customer }: { customer: CustomerSummary }) {
 }
 
 /** One bill as an expandable row: summary line, then the purchased items. */
+export type PayStatus = 'paid' | 'partial' | 'unpaid';
+const PAY_LOOK: Record<PayStatus, [string, string]> = {
+  paid: ['Paid', 'bg-[#E3F2E8] text-[#1F5A34]'],
+  partial: ['Partial', 'bg-[#FFF4D6] text-[#8A5A00]'],
+  unpaid: ['Unpaid', 'bg-[#FDECEA] text-[#B42318]'],
+};
+/** Paid / Partial / Unpaid, from the amount paid against the bill (calculated by the API). */
+export function PaymentStatusBadge({ status }: { status: PayStatus }) {
+  const [label, cls] = PAY_LOOK[status];
+  return <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold ${cls}`}>{label}</span>;
+}
+export const payStatus = (total: number, paid: number): PayStatus => (paid >= total ? 'paid' : paid <= 0 ? 'unpaid' : 'partial');
+
 export function BillRow({ bill, onOpen }: { bill: Bill; onOpen: (b: Bill) => void }) {
   const [open, setOpen] = useState(false);
   const canPrint = canPrintBills(useCurrentUser()?.role);
@@ -245,10 +345,20 @@ export function BillRow({ bill, onOpen }: { bill: Bill; onOpen: (b: Bill) => voi
         <div className="min-w-0 flex-1">
           <p className="font-semibold tabular-nums">{dateTime(bill.created_at)}</p>
           <p className="text-xs text-[#17261F]/60">
-            {bill.bill_number} · {bill.item_count} {bill.item_count === 1 ? 'item' : 'items'} · {PAYMENT_LABEL[bill.payment_method]}
+            {bill.bill_number} · {bill.item_count} {bill.item_count === 1 ? 'item' : 'items'} · {paymentSummary(bill)}
           </p>
         </div>
-        <span className="font-display text-base font-extrabold tabular-nums">{inr(bill.total)}</span>
+        <span className="flex flex-col items-end gap-0.5">
+          <span className="font-display text-base font-extrabold tabular-nums">{inr(bill.total)}</span>
+          {bill.payment_status === 'cancelled' ? (
+            <span className="rounded-full bg-[#FDECEA] px-2 py-0.5 text-xs font-semibold text-[#B42318]">Cancelled</span>
+          ) : bill.amount_paid !== undefined && (
+            <span className="flex items-center gap-1.5 text-xs">
+              {(bill.balance_due ?? 0) > 0 && <span className="tabular-nums text-[#B42318]">{inr(bill.balance_due!)} due</span>}
+              <PaymentStatusBadge status={payStatus(bill.total, bill.amount_paid)} />
+            </span>
+          )}
+        </span>
       </button>
       {open && (
         <div className="bg-[#F6F9F4] px-4 pb-3 pl-11">
@@ -274,43 +384,5 @@ export function BillRow({ bill, onOpen }: { bill: Bill; onOpen: (b: Bill) => voi
         </div>
       )}
     </li>
-  );
-}
-
-/** Full purchase history of one customer, loaded from the API. */
-export function CustomerHistoryModal({ customerId, onClose }: { customerId: number; onClose: () => void }) {
-  const [receipt, setReceipt] = useState<Bill | null>(null);
-  const list = usePagedList<Bill, { customer: CustomerSummary }>(String(customerId), (page, size) =>
-    `/api/customers/${customerId}/history?page=${page}&page_size=${size}`);
-  const data = list.data;
-  const error = list.error;
-
-  if (receipt) return <BillModal bill={receipt} reprint onClose={() => setReceipt(null)} />;
-
-  return (
-    <Modal title={data ? data.customer.name : 'Customer history'} onClose={onClose} size="lg">
-      {!data && !error && <p className="px-6 py-10 text-center text-[#17261F]/60">Loading history…</p>}
-      {error && <p role="alert" className="m-6 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>}
-      {data && (
-        <div className="space-y-5 px-6 py-5">
-          <p className="text-sm text-[#17261F]/65">
-            <span className="font-semibold tabular-nums text-[#17261F]">{formatPhone(data.customer.phone)}</span>
-            {' · '}Customer since {dateOnly(data.customer.first_visit ?? data.customer.member_since)}
-          </p>
-          <StatGrid customer={data.customer} />
-          <section>
-            <h3 className="mb-2 text-sm font-semibold text-[#17261F]/70">Billing history</h3>
-            {data.items.length === 0 ? (
-              <p className="rounded-lg border border-[#17261F]/15 px-4 py-8 text-center text-sm text-[#17261F]/60">No bills yet.</p>
-            ) : (
-              <div className="overflow-hidden rounded-lg border border-[#17261F]/15">
-                <ul>{data.items.map(b => <BillRow key={b.id} bill={b} onOpen={setReceipt} />)}</ul>
-                <Pagination page={list.page} pages={data.pages} onPage={list.setPage} busy={list.loading} label="Bills" />
-              </div>
-            )}
-          </section>
-        </div>
-      )}
-    </Modal>
   );
 }

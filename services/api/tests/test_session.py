@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 
 from jose import jwt
 
-from auth_guard import ALGORITHM, SECRET_KEY
+from app.core.security import ALGORITHM, SECRET_KEY
 
 
 def token(email: str, role: str, minutes: int, key: str = SECRET_KEY) -> str:

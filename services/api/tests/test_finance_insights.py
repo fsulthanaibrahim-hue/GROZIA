@@ -6,9 +6,9 @@ from datetime import timedelta
 import httpx2 as httpx
 import pytest
 
-import ai_finance
-import finance_insights as fin
-import models
+from app.services import ai_finance
+from app.services import finance_insights as fin
+from app import models
 from tests import fake_claude as fc
 
 from tests.conftest import TODAY, YESTERDAY, at
@@ -188,7 +188,7 @@ def test_analysis_is_written_from_the_figures_stored_and_reused(books, claude, d
 
 
 @pytest.mark.parametrize("reply,status,text", [
-    (lambda b, n: httpx.Response(529, json={"type": "error", "error": {"type": "overloaded_error", "message": "busy"}}), 502, "error 529"),
+    (lambda b, n: httpx.Response(529, json={"type": "error", "error": {"type": "overloaded_error", "message": "busy"}}), 502, "temporary problem"),
     (lambda b, n: fc.respond([fc.text("not json")]), 502, "could not read"),
     (lambda b, n: fc.respond([fc.text("{}")], "refusal"), 502, "declined"),
 ])
@@ -207,10 +207,10 @@ def test_without_a_key_figures_still_work(books, monkeypatch):
     r = acc.get("/api/ai/finance/insights")
     assert r.status_code == 200 and r.json()["ai"]["configured"] is False
     r = acc.post("/api/ai/finance/insights/generate", json={"date_from": TODAY.isoformat(), "date_to": TODAY.isoformat()})
-    assert r.status_code == 503 and "ANTHROPIC_API_KEY" in r.json()["detail"]  # a written analysis needs the AI
+    assert r.status_code == 503 and r.json()["detail"] == "AI is temporarily unavailable. The figures shown come from your store records."  # a written analysis needs the AI
     ev = events(acc.post("/api/ai/finance/ask", json={"question": "What is the net profit this month?"}))
     text = "".join(d["delta"] for e, d in ev if e == "text")
-    assert ev[-1][1]["builtin"] is True and text.startswith("Profit for ") and "Net profit:" in text and "AI is off" in text
+    assert ev[-1][1]["builtin"] is True and text.startswith("Profit for ") and "Net profit:" in text and "ANTHROPIC" not in text
 
 
 def events(resp):

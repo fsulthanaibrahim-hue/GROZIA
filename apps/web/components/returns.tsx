@@ -1,12 +1,13 @@
 'use client';
 
 import { useState } from 'react';
-import { CheckCircle2, XCircle, MessageCircleQuestion, MessageCircleReply, Send, Wallet } from 'lucide-react';
+import { Ban, CheckCircle2, XCircle, MessageCircleQuestion, MessageCircleReply, Send, Wallet } from 'lucide-react';
 import { PAYMENT_LABEL, dateTime, formatPhone, inr } from '@/lib/billing';
-import { ACTION_LABEL, PRIORITY, Priority, RETURN_STATUS, ReturnAction, ReturnRequest, ReturnStatus } from '@/lib/returns';
+import { ACTION_LABEL, PRIORITY, Priority, RETURN_STATUS, ReturnAction, ReturnRequest, ReturnStatus, conditionLabel } from '@/lib/returns';
 import { CARD } from '@/components/accounts-ui';
-import { INPUT, PRIMARY_BTN } from '@/components/billing';
+import { FOCUS, INPUT, Modal, PRIMARY_BTN, SECONDARY_BTN } from '@/components/billing';
 import { send } from '@/lib/accounts';
+import { fullAddress } from '@/lib/customers';
 
 export function StatusBadge({ status }: { status: ReturnStatus }) {
   const s = RETURN_STATUS[status];
@@ -45,10 +46,12 @@ const REFUND_STATUS: Record<ReturnStatus, string> = {
   approved: 'Due to customer',
   rejected: 'No refund (rejected)',
   completed: 'Paid',
+  cancelled: 'No refund (cancelled)',
 };
 
 /** Everything a reviewer needs to decide (Return, Cashier, Customer, Bill, Product, Refund). */
-export function ReturnDetails({ r }: { r: ReturnRequest }) {
+/** customerPanel: shown instead of the read-only customer rows (the detail page passes an editable panel). */
+export function ReturnDetails({ r, customerPanel }: { r: ReturnRequest; customerPanel?: React.ReactNode }) {
   return (
     <div className="grid gap-4 md:grid-cols-2">
       <Section title="Return request" rows={[
@@ -57,7 +60,8 @@ export function ReturnDetails({ r }: { r: ReturnRequest }) {
         ['Status', <StatusBadge key="s" status={r.status} />],
         ['Reason', r.reason_label],
         ['Description', r.description || '—'],
-        ['Item condition', r.item_condition === 'resellable' ? 'Resellable (unopened)' : 'Damaged / not resellable'],
+        ['Item condition', `${conditionLabel(r.item_condition)}${r.restock === false ? ' (not put back in stock)' : r.restock ? ' (back in stock once refunded)' : ''}`],
+        ...(r.requested_refund_method ? [['Proposed refund method', PAYMENT_LABEL[r.requested_refund_method]] as [string, string]] : []),
       ]} />
       <Section title="Product" rows={[
         ['Product', r.product.name],
@@ -92,10 +96,19 @@ export function ReturnDetails({ r }: { r: ReturnRequest }) {
           ['Cashier ID', `#${r.cashier.id}`],
           ['Submitted', dateTime(r.created_at)],
         ]} />
-        <Section title="Customer" rows={[
-          ['Name', r.customer?.name ?? 'Not recorded'],
-          ['Contact', r.customer?.phone ? formatPhone(r.customer.phone) : 'Not recorded'],
-        ]} />
+        {customerPanel ? (
+          <section className={`${CARD} p-5`}>
+            <h3 className="font-display mb-3 text-base font-semibold">Customer</h3>
+            {customerPanel}
+          </section>
+        ) : (
+          <Section title="Customer" rows={[
+            ['Name', r.customer?.name ?? 'Not recorded'],
+            ['Contact', r.customer?.phone ? formatPhone(r.customer.phone) : 'Not recorded'],
+            ['Email', r.customer?.email ?? 'Not recorded'],
+            ['Address', (r.customer && fullAddress(r.customer)) ?? 'Not recorded'],
+          ]} />
+        )}
       </div>
     </div>
   );
@@ -108,6 +121,7 @@ const ACTION_ICON = {
   info_requested: MessageCircleQuestion,
   info_provided: MessageCircleReply,
   resolved: Wallet,
+  cancelled: Ban,
 } as const;
 
 export function ActionTimeline({ actions }: { actions: ReturnAction[] }) {
@@ -165,5 +179,58 @@ export function CompleteBox({ r, onDone }: { r: ReturnRequest; onDone: () => voi
       {error && <p role="alert" className="mt-2 text-sm text-red-800">{error}</p>}
       <button onClick={go} disabled={busy} className={`mt-3 ${PRIMARY_BTN}`}>{busy ? 'Saving…' : `Refund paid · ${inr(r.refund_amount)}`}</button>
     </section>
+  );
+}
+
+/**
+ * Cancel a return whose refund has not been paid (the customer changed their mind). Asks for a reason and confirms;
+ * the server refuses a completed return. No refund is recorded and stock does not change; the bill is kept.
+ */
+export function CancelReturn({ r, onDone }: { r: ReturnRequest; onDone: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const close = () => { if (!busy) { setOpen(false); setError(''); } };
+  const go = async () => {
+    if (reason.trim().length < 3) return setError('Enter the reason for cancelling (at least 3 characters).');
+    setBusy(true);
+    const res = await send(`/api/returns/${r.id}/cancel`, 'POST', { reason: reason.trim() });
+    setBusy(false);
+    if (res.ok) { setOpen(false); setReason(''); onDone(); } else setError(res.error);
+  };
+  return (
+    <>
+      <button onClick={() => setOpen(true)}
+        className={`inline-flex min-h-[40px] items-center gap-2 rounded-md border border-[#C8321E]/40 bg-white px-4 text-sm font-semibold text-[#9E2414] hover:bg-[#C8321E]/8 ${FOCUS}`}>
+        <Ban size={16} /> Cancel return
+      </button>
+      {open && (
+        <Modal title="Cancel this return?" onClose={close} dismissible={!busy}
+          footer={
+            <div className="flex gap-2">
+              <button onClick={close} disabled={busy} className={`flex-1 ${SECONDARY_BTN}`}>Keep return</button>
+              <button onClick={go} disabled={busy}
+                className={`flex-1 inline-flex min-h-[44px] items-center justify-center rounded-md bg-[#C8321E] px-4 font-semibold text-white hover:bg-[#A82815] disabled:opacity-60 ${FOCUS}`}>
+                {busy ? 'Cancelling…' : 'Cancel return'}
+              </button>
+            </div>
+          }>
+          <p className="text-sm text-[#17261F]/80">
+            {r.number}: {r.product.requested_quantity} × {r.product.name} on bill {r.bill.number}.
+          </p>
+          <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-[#17261F]/75">
+            <li>No refund will be paid.</li>
+            <li>Stock does not change.</li>
+            <li>The bill and this request&rsquo;s history are kept.</li>
+          </ul>
+          <label htmlFor="cancel-reason" className="mb-1.5 mt-4 block text-sm font-semibold">Reason for cancelling <span className="text-[#9E2414]">*</span></label>
+          <textarea id="cancel-reason" rows={3} maxLength={500} value={reason} autoFocus disabled={busy}
+            onChange={e => { setReason(e.target.value); setError(''); }}
+            placeholder="For example: Customer changed their mind and kept the item" className={INPUT} />
+          {error && <p role="alert" className="mt-2 text-sm text-red-800">{error}</p>}
+        </Modal>
+      )}
+    </>
   );
 }

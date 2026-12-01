@@ -4,13 +4,14 @@ import { Suspense, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useSearchParams } from 'next/navigation';
 import { ArrowLeft, MessageCircleReply, CheckCircle2 } from 'lucide-react';
-import { getJSON, inr } from '@/lib/billing';
+import { dateTime, getJSON, inr } from '@/lib/billing';
 import { send } from '@/lib/accounts';
 import { ReturnRequest } from '@/lib/returns';
 import { FOCUS, INPUT, PRIMARY_BTN } from '@/components/billing';
 import { Notice, useNotice } from '@/components/notice';
-import { ActionTimeline, CompleteBox, ReturnDetails, StatusBadge } from '@/components/returns';
+import { ActionTimeline, CancelReturn, CompleteBox, ReturnDetails, StatusBadge } from '@/components/returns';
 import { CARD, ErrorBox, Panel, Skeleton } from '@/components/accounts-ui';
+import { ReturnCustomerPanel } from '@/components/customers';
 
 export default function ReturnDetailPage() {
   return <Suspense fallback={<Skeleton rows={3} />}><ReturnDetail /></Suspense>;
@@ -52,8 +53,19 @@ function ReturnDetail() {
           <>
             <header className="flex flex-wrap items-center justify-between gap-3">
               <h1 className="font-display text-3xl font-extrabold tracking-tight">{r.number}</h1>
-              <StatusBadge status={r.status} />
+              <div className="flex flex-wrap items-center gap-3">
+                <StatusBadge status={r.status} />
+                {r.can?.cancel && <CancelReturn r={r} onDone={async () => { show('success', 'Return cancelled. No refund was paid and stock did not change.'); await load(); }} />}
+              </div>
             </header>
+            {r.status === 'cancelled' && r.cancellation && (
+              <p className="rounded-lg border border-[#17261F]/15 bg-white px-4 py-3 text-sm text-[#17261F]/80">
+                <b>Cancelled by {r.cancellation.by}</b> on {dateTime(r.cancellation.at)}: {r.cancellation.reason}. No refund was paid and stock did not change.
+              </p>
+            )}
+            {r.status === 'completed' && (
+              <p className="text-xs text-[#17261F]/60">This return is complete: the refund was paid, so it cannot be cancelled.</p>
+            )}
             {r.status === 'rejected' && r.decision && (
               <p className="rounded-lg border border-[#C8321E]/30 bg-[#C8321E]/8 px-4 py-3 text-sm text-[#7A1C10]"><b>Rejected by {r.decision.by}:</b> {r.decision.remarks}</p>
             )}
@@ -64,7 +76,10 @@ function ReturnDetail() {
             )}
             {r.can?.respond && <RespondBox r={r} onDone={async () => { show('success', 'Reply sent. The request is back with the Manager and Owner.'); await load(); }} />}
             {r.can?.complete && <CompleteBox r={r} onDone={async () => { show('success', 'Refund recorded. The return is complete.'); await load(); }} />}
-            <ReturnDetails r={r} />
+            <ReturnDetails r={r} customerPanel={r.can?.edit_customer ? (
+              <ReturnCustomerPanel billId={r.bill.id} customer={r.customer} canEdit
+                onChange={c => setR(prev => (prev ? { ...prev, customer: c } : prev))} />
+            ) : undefined} />
             <Panel title="Response history"><ActionTimeline actions={r.actions ?? []} /></Panel>
           </>
         )}

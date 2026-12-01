@@ -1,19 +1,23 @@
 'use client';
 
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Boxes, Sparkles } from 'lucide-react';
-import { dateTime, errorMessage, uuid4 } from '@/lib/billing';
+import { Boxes, CalendarClock, Sparkles } from 'lucide-react';
+import { dateTime, errorMessage, getJSON, uuid4 } from '@/lib/billing';
 import { usePagedList } from '@/lib/pagination';
 import { Pagination } from '@/components/pagination';
 import { Modal, FOCUS, INPUT, PRIMARY_BTN } from '@/components/billing';
-import { MOVEMENT_TONE, Movement, STOCK_STATUS, StockStatus } from '@/lib/inventory';
+import { qty as unitQty } from '@/lib/units';
+import {
+  Batch, DATE_ORDER_ERROR, EXPIRY, ExpiryStatus, MOVEMENT_TONE, Movement, STOCK_STATUS, StockStatus, batchDateError, dateOrderError, expiryMin, manufacturedMax,
+  shortDate, todayIST,
+} from '@/lib/inventory';
 
-/** Products | AI Inventory Assistant. The assistant tab is only shown to users who may use it (not Cashiers). */
+/** Products | Expiry & batches | AI Inventory Assistant. The assistant tab is only shown to users who may use it
+ * (not Cashiers); everyone with the Inventory page sees products and batches. */
 export function InventoryTabs({ showAssistant }: { showAssistant: boolean }) {
   const path = usePathname();
-  if (!showAssistant) return null;
   const tab = (href: string, label: string, Icon: typeof Boxes) => {
     const active = path === href;
     return (
@@ -26,22 +30,33 @@ export function InventoryTabs({ showAssistant }: { showAssistant: boolean }) {
   return (
     <nav aria-label="Inventory sections" className="mb-6 inline-flex flex-wrap gap-1 rounded-full border border-[#17261F]/12 bg-[#F6F9F4] p-1">
       {tab('/products', 'Products', Boxes)}
-      {tab('/products/assistant', 'AI Inventory Assistant', Sparkles)}
+      {tab('/products/batches', 'Expiry & batches', CalendarClock)}
+      {showAssistant && tab('/products/assistant', 'AI Inventory Assistant', Sparkles)}
     </nav>
   );
 }
 
-export function StockBadge({ status, quantity }: { status: StockStatus; quantity: number | null }) {
+export function StockBadge({ status, quantity, unit }: { status: StockStatus; quantity: number | null; unit?: string | null }) {
   const s = STOCK_STATUS[status];
   return (
     <span className="inline-flex items-center gap-1.5">
-      {quantity !== null && <span className="font-semibold tabular-nums">{quantity.toLocaleString('en-IN')}</span>}
+      {quantity !== null && <span className="font-semibold tabular-nums">{unitQty(quantity, unit)}</span>}
       <span className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ${s.className}`}>{s.label}</span>
     </span>
   );
 }
 
-type StockProduct = { id: number; name: string; stock_quantity: number | null; reorder_level: number | null };
+export function ExpiryBadge({ status, date }: { status: ExpiryStatus; date?: string | null }) {
+  const s = EXPIRY[status];
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1.5">
+      {date && <span className="tabular-nums">{shortDate(date)}</span>}
+      <span className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ${s.className}`}>{s.label}</span>
+    </span>
+  );
+}
+
+type StockProduct = { id: number; name: string; stock_quantity: number | null; reorder_level: number | null; unit?: string | null; godown_quantity?: number };
 type Kind = 'count' | 'received' | 'adjustment';
 
 const KINDS: { key: Kind; label: string; help: string }[] = [
@@ -62,12 +77,45 @@ export function StockModal({ product, canEdit, onClose, onSaved }: {
   const [direction, setDirection] = useState<'remove' | 'add'>('remove');
   const [reason, setReason] = useState('');
   const [reference, setReference] = useState('');
+  const [batchNumber, setBatchNumber] = useState('');
+  const [manufactured, setManufactured] = useState('');
+  const [expires, setExpires] = useState('');
+  const [batchId, setBatchId] = useState('');
+  // Goods received: purchase cost, supplier reference and an optional code for this exact batch
+  const [unitCost, setUnitCost] = useState('');
+  const [supplierRef, setSupplierRef] = useState('');
+  // the vendor who delivered (links this batch to its purchase invoice); the list is loaded for those who record stock
+  const [vendorId, setVendorId] = useState('');
+  const [vendors, setVendors] = useState<{ id: number; company_name: string }[]>([]);
+  useEffect(() => {
+    if (!canEdit) return;
+    const ctrl = new AbortController();
+    getJSON<{ items: { id: number; company_name: string }[] }>('/api/vendors?status=active&page=1&page_size=100', ctrl.signal)
+      .then(d => d && setVendors(d.items)).catch(() => {});
+    return () => ctrl.abort();
+  }, [canEdit]);
+  const [batchCode, setBatchCode] = useState<'none' | 'barcode' | 'qr'>('none');
+  const [batchCodeValue, setBatchCodeValue] = useState('');
+  const [inStock, setInStock] = useState<Batch[] | null>(null);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [requestId, setRequestId] = useState(uuid4);
-  const [current, setCurrent] = useState(product.stock_quantity);
+  // where the entry is recorded: the Store floor (what billing sells) or the Godown. Each has its own count and batches.
+  const [location, setLocation] = useState<'store' | 'godown'>('store');
+  const [onHand, setOnHand] = useState<{ store: number | null; godown: number }>({ store: product.stock_quantity, godown: product.godown_quantity ?? 0 });
+  const current = onHand[location];
+  const setCurrent = (v: number) => setOnHand(h => ({ ...h, [location]: v }));
   const history = usePagedList<Movement, { product: { stock_quantity: number | null } }>(
     String(product.id), (page, size) => `/api/inventory/products/${product.id}/stock?page=${page}&page_size=${size}`);
+  const today = todayIST();
+
+  // The product's batches with units left (for the list and for choosing a batch in an adjustment).
+  const loadBatches = useCallback(() => {
+    getJSON<{ items: Batch[] }>(`/api/inventory/batches?product_id=${product.id}&status=in_stock&location=${location}&page=1&page_size=100`)
+      .then(d => setInStock(d?.items ?? []))
+      .catch(() => setInStock([]));
+  }, [product.id, location]);
+  useEffect(() => { loadBatches(); }, [loadBatches]);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -79,20 +127,41 @@ export function StockModal({ product, canEdit, onClose, onSaved }: {
     if (kind === 'count' && current !== null && n !== current && reason.trim().length < 1) {
       return setError(`The count differs from the recorded ${current}: say why (for example, a recount after damage).`);
     }
+    if (kind === 'received') {
+      const dateError = batchDateError(manufactured, expires, false);
+      if (dateError) return setError(dateError);
+      if (unitCost.trim() && !/^\d+(\.\d{1,2})?$/.test(unitCost.trim())) return setError('Purchase cost: an amount like 42 or 42.50.');
+    }
+    const chosen = kind === 'adjustment' && batchId ? inStock?.find(b => String(b.id) === batchId) : undefined;
+    if (chosen && direction === 'remove' && n > chosen.remaining_quantity) {
+      return setError(`Batch ${chosen.batch_number} has only ${unitQty(chosen.remaining_quantity, product.unit)} left.`);
+    }
     setSaving(true);
     try {
       const res = await fetch(`/api/inventory/products/${product.id}/stock`, {
         method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ kind, quantity: kind === 'adjustment' && direction === 'remove' ? -n : n,
-                               reason: reason.trim() || null, reference: reference.trim() || null, client_request_id: requestId }),
+        body: JSON.stringify({
+          kind, location, quantity: kind === 'adjustment' && direction === 'remove' ? -n : n,
+          reason: reason.trim() || null, reference: reference.trim() || null, client_request_id: requestId,
+          ...(kind === 'received' ? {
+            batch_number: batchNumber.trim() || null, manufactured_on: manufactured || null, expires_on: expires || null,
+            unit_cost: unitCost.trim() ? Number(unitCost) : null, supplier_reference: supplierRef.trim() || null, vendor_id: vendorId ? Number(vendorId) : null,
+            ...(batchCode !== 'none' ? { batch_code_kind: batchCode, batch_code: batchCodeValue.trim() || null, generate_batch_code: !batchCodeValue.trim() } : {}),
+          } : {}),
+          ...(kind === 'adjustment' && batchId ? { batch_id: Number(batchId) } : {}),
+        }),
       });
       if (!res.ok) throw new Error(await errorMessage(res, 'Could not save the stock entry.'));
-      const d: { stock_quantity: number } = await res.json();
+      const d: { stock_quantity: number; batch: { batch_number: string } | null } = await res.json();
       setCurrent(d.stock_quantity);
-      setQty(''); setReason(''); setReference(''); setRequestId(uuid4());
+      setQty(''); setReason(''); setReference(''); setBatchNumber(''); setManufactured(''); setExpires(''); setBatchId('');
+      setUnitCost(''); setSupplierRef(''); setVendorId(''); setBatchCode('none'); setBatchCodeValue('');
+      setRequestId(uuid4());
       if (kind === 'count') setKind('received');
       history.reload();
-      onSaved(`${product.name}: ${d.stock_quantity.toLocaleString('en-IN')} in stock.`);
+      loadBatches();
+      onSaved(`${product.name}: ${unitQty(d.stock_quantity, product.unit)} in the ${location === 'store' ? 'Store' : 'Godown'}`
+        + (kind === 'received' && d.batch ? ` (batch ${d.batch.batch_number}).` : '.'));
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -104,11 +173,43 @@ export function StockModal({ product, canEdit, onClose, onSaved }: {
     <Modal title={`Stock · ${product.name}`} onClose={() => !saving && onClose()} size="lg">
       <div className="grid gap-0 md:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
         <div className="border-b border-[#17261F]/10 p-5 md:border-b-0 md:border-r">
-          <p className="text-sm text-[#17261F]/60">On hand</p>
+          {canEdit && (
+            <div role="radiogroup" aria-label="Location" className="mb-3 grid grid-cols-2 gap-1 rounded-md bg-[#EAEFE7] p-1">
+              {(['store', 'godown'] as const).map(l => (
+                <button key={l} type="button" role="radio" aria-checked={location === l}
+                  onClick={() => { setLocation(l); setError(''); setBatchId(''); if (l === 'godown' && kind === 'count' && onHand.godown > 0) setKind('received'); }}
+                  className={`rounded px-2 py-1.5 text-sm font-semibold ${FOCUS} ${location === l ? 'bg-white shadow-sm' : 'text-[#17261F]/65'}`}>
+                  {l === 'store' ? 'Store' : 'Godown'}
+                </button>
+              ))}
+            </div>
+          )}
+          <p className="text-sm text-[#17261F]/60">On hand in the {location === 'store' ? 'Store' : 'Godown'}</p>
           <p className="font-display text-3xl font-extrabold tabular-nums">{current === null ? 'Not counted yet' : current.toLocaleString('en-IN')}</p>
+          <p className="text-xs text-[#17261F]/60">{location === 'store'
+            ? `Godown: ${unitQty(onHand.godown, product.unit)}`
+            : `Store: ${onHand.store === null ? 'not counted' : unitQty(onHand.store, product.unit)}`}</p>
           {product.reorder_level ? <p className="mt-0.5 text-xs text-[#17261F]/60">Reorder level {product.reorder_level}</p> : null}
           {current !== null && current < 0 && (
             <p className="mt-2 rounded-md bg-[#C8321E]/8 px-3 py-2 text-xs text-[#7A1C10]">More was sold than was counted. Record a stock count.</p>
+          )}
+          {!!inStock?.length && (
+            <div className="mt-3">
+              <p className="text-xs font-semibold text-[#17261F]/60">Batches in stock (first to expire first)</p>
+              <ul className="mt-1 space-y-1">
+                {inStock.map(b => (
+                  <li key={b.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-xs">
+                    <span className="font-semibold">{b.batch_number} <span className="font-normal tabular-nums text-[#17261F]/60">· {unitQty(b.remaining_quantity, product.unit)} left</span></span>
+                    <ExpiryBadge status={b.status} date={b.expires_on} />
+                  </li>
+                ))}
+              </ul>
+              {current !== null && current > inStock.reduce((t, b) => t + b.remaining_quantity, 0) && (
+                <p className="mt-1 text-[11px] text-[#17261F]/55">
+                  {unitQty(current - inStock.reduce((t, b) => t + b.remaining_quantity, 0), product.unit)} {current - inStock.reduce((t, b) => t + b.remaining_quantity, 0) === 1 ? 'is' : 'are'} not in a batch (counted before batches were recorded), so the expiry date is unknown.
+                </p>
+              )}
+            </div>
           )}
           {canEdit ? (
             <form onSubmit={submit} className="mt-4 space-y-3">
@@ -139,7 +240,57 @@ export function StockModal({ product, canEdit, onClose, onSaved }: {
                 </label>
               </div>
               {kind === 'received' && (
-                <input maxLength={60} value={reference} onChange={e => setReference(e.target.value)} placeholder="Invoice / delivery note no. (optional)" className={INPUT} aria-label="Reference" />
+                <>
+                  <input maxLength={60} value={reference} onChange={e => setReference(e.target.value)} placeholder="Invoice / delivery note no. (optional)" className={INPUT} aria-label="Reference" />
+                  <input maxLength={40} value={batchNumber} onChange={e => setBatchNumber(e.target.value)} className={INPUT}
+                    placeholder="Batch / lot number (optional: generated if blank)" aria-label="Batch number" />
+                  <div className="grid grid-cols-2 gap-2">
+                    <label className="text-xs font-semibold text-[#17261F]/70">Manufactured <span className="font-normal">(optional)</span>
+                      <input type="date" max={manufacturedMax(expires)} value={manufactured} onChange={e => setManufactured(e.target.value)} className={`${INPUT} mt-1 font-normal`} />
+                    </label>
+                    <label className="text-xs font-semibold text-[#17261F]/70">Expiry date <span className="font-normal">(optional)</span>
+                      <input type="date" min={expiryMin(manufactured, today)} value={expires}
+                        onChange={e => setExpires(e.target.value)} className={`${INPUT} mt-1 font-normal`} aria-invalid={!!dateOrderError(manufactured, expires) || undefined} />
+                      {dateOrderError(manufactured, expires) && <p role="alert" className="mt-1 text-xs font-semibold text-red-800">{DATE_ORDER_ERROR}</p>}
+                    </label>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <input inputMode="decimal" value={unitCost} onChange={e => setUnitCost(e.target.value.replace(/[^\d.]/g, ''))} className={INPUT}
+                      placeholder="Purchase cost per unit ₹ (optional)" aria-label="Purchase cost per unit" />
+                    <input maxLength={80} value={supplierRef} onChange={e => setSupplierRef(e.target.value)} className={INPUT}
+                      placeholder="Supplier invoice / delivery note (optional)" aria-label="Supplier reference" />
+                  </div>
+                  {vendors.length > 0 && (
+                    <select value={vendorId} onChange={e => setVendorId(e.target.value)} aria-label="Vendor" className={INPUT}>
+                      <option value="">Vendor (optional)</option>
+                      {vendors.map(v => <option key={v.id} value={v.id}>{v.company_name}</option>)}
+                    </select>
+                  )}
+                  <label className="block text-xs font-semibold text-[#17261F]/70">Batch code
+                    <select value={batchCode} onChange={e => setBatchCode(e.target.value as typeof batchCode)} className={`${INPUT} mt-1 font-normal`}>
+                      <option value="none">None: the product&rsquo;s own barcode identifies it</option>
+                      <option value="barcode">A barcode for this batch</option>
+                      <option value="qr">A QR code for this batch</option>
+                    </select>
+                  </label>
+                  {batchCode !== 'none' && (
+                    <input maxLength={200} value={batchCodeValue} onChange={e => setBatchCodeValue(e.target.value)} className={INPUT}
+                      placeholder="Scan or type the batch's code (leave blank to generate one)" aria-label="Batch code" />
+                  )}
+                </>
+              )}
+              {kind === 'adjustment' && !!inStock?.length && (
+                <label className="block text-xs font-semibold text-[#17261F]/70">Batch <span className="font-normal">(for example, writing off an expired batch)</span>
+                  <select value={batchId} onChange={e => setBatchId(e.target.value)} className={`${INPUT} mt-1 font-normal`}>
+                    <option value="">No particular batch</option>
+                    {inStock.map(b => (
+                      <option key={b.id} value={b.id}>
+                        {b.batch_number} · {unitQty(b.remaining_quantity, product.unit)} left · {b.expires_on ? `expires ${shortDate(b.expires_on)}` : 'no expiry date'}
+                        {b.status === 'expired' ? ' (expired)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </label>
               )}
               <input maxLength={300} value={reason} onChange={e => setReason(e.target.value)} aria-label="Reason"
                 placeholder={kind === 'adjustment' ? 'Reason (required): damaged, expired…' : 'Note (optional)'} className={INPUT} />
@@ -162,7 +313,7 @@ export function StockModal({ product, canEdit, onClose, onSaved }: {
               {history.items.map(m => (
                 <li key={m.id} className="flex items-start justify-between gap-3 py-2 text-sm">
                   <div className="min-w-0">
-                    <p className="font-semibold">{m.label}{m.reference ? <span className="font-normal text-[#17261F]/60"> · {m.reference}</span> : null}</p>
+                    <p className="font-semibold">{m.label}{m.location ? <span className="font-normal text-[#17261F]/60"> · {m.location}</span> : null}{m.reference ? <span className="font-normal text-[#17261F]/60"> · {m.reference}</span> : null}</p>
                     <p className="text-xs text-[#17261F]/55">{dateTime(m.created_at)}{m.by ? ` · ${m.by}` : ''}</p>
                     {m.reason && <p className="mt-0.5 break-words text-xs text-[#17261F]/70">{m.reason}</p>}
                   </div>

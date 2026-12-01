@@ -1,7 +1,7 @@
 """Mobile number fields accept exactly 10 digits starting with 6-9 - the same rule the UI enforces."""
 import pytest
 
-import models
+from app import models
 
 BAD = ["98765 43210", "+919876543210", "09876543210", "987654321", "98765432101", "98765abcde", "98765-43210",
        "5876543210", "0000000000", ""]
@@ -34,7 +34,8 @@ def test_lookup_rejects_invalid_mobile(login, phone):
 def test_customer_forms_reject_invalid_mobile(login, phone):
     owner = login("owner")
     assert owner.post("/api/customers", json={"name": "A", "credit_limit": 10, "phone": phone}).status_code == 422
-    cid = owner.post("/api/customers", json={"name": "B", "credit_limit": 10}).json()["id"]
+    cid = owner.post("/api/customers", json={"name": "B", "credit_limit": 10, "phone": "9123456780"}).json()["id"]
+    assert owner.patch(f"/api/customers/{cid}", json={"phone": phone}).status_code == 422
     assert owner.put(f"/api/customers/{cid}", json={"name": "B", "credit_limit": 10, "phone": phone}).status_code == 422
 
 
@@ -47,7 +48,9 @@ def test_valid_mobiles_are_accepted(login, product, phone):
     assert cashier.get("/api/billing/customers/lookup", params={"phone": phone}).json()["found"] is True
 
 
-def test_optional_customer_phone_can_be_blank(login):
+def test_new_customer_needs_a_mobile_number(login):
     owner = login("owner")
-    assert owner.post("/api/customers", json={"name": "A", "credit_limit": 10, "phone": ""}).status_code == 200
-    assert owner.post("/api/customers", json={"name": "B", "credit_limit": 10, "phone": None}).status_code == 200
+    for phone in ("", "   ", None):
+        r = owner.post("/api/customers", json={"name": "A", "credit_limit": 10, "phone": phone})
+        assert r.status_code == 422 and "Mobile number is required" in str(r.json()["detail"])
+    assert owner.post("/api/customers", json={"name": "A", "credit_limit": 10}).status_code == 422

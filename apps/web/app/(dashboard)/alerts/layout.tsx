@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 import { BellRing } from 'lucide-react';
 import { useCurrentUser } from '@/lib/user-context';
 import { FOCUS } from '@/components/billing';
+import { HeadingIcon } from '@/components/ui';
 
 export default function AlertsLayout({ children }: { children: React.ReactNode }) {
   const path = usePathname();
@@ -20,7 +21,7 @@ export default function AlertsLayout({ children }: { children: React.ReactNode }
       <div className="mx-auto max-w-7xl px-4 pb-10 pt-6 sm:px-6 lg:px-8">
         <header className="mb-4">
           <h1 className="font-display flex items-center gap-3 text-3xl font-extrabold tracking-tight sm:text-4xl">
-            <BellRing className="h-8 w-8 text-[#17261F]/40" strokeWidth={1.75} /> Alerts &amp; approvals
+            <HeadingIcon icon={BellRing} /> Alerts &amp; approvals
           </h1>
           <p className="mt-1 text-sm text-[#17261F]/65">
             Requests that need a {user?.role === 'Owner' ? 'manager or owner' : 'manager'} decision. Nothing is refunded until it is approved here.

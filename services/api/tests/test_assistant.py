@@ -6,9 +6,9 @@ from datetime import timedelta
 
 import httpx2 as httpx
 
-import ai_assistant as A
-import insights_data as data
-import models
+from app.services import ai_assistant as A
+from app.services import insights_data as data
+from app import models
 from tests import fake_claude as fc
 from tests.conftest import TODAY
 from tests.test_finance_insights import events
@@ -68,7 +68,8 @@ def test_each_role_gets_exactly_what_its_pages_allow(books, db, login):
                                           "get_my_notifications", "get_product_sales"} | SALES | FINANCE)
     # Cashier (Billing, Returns, Products, Customers): catalogue, bills, customers, own returns; no sales totals or analysis
     assert offered(db, "cashier") == {"get_business_overview", "search_products", "search_bills", "search_customers",
-                                      "get_customer_history", "get_returns", "get_my_notifications", "get_stock_movements"}
+                                      "get_customer_history", "get_returns", "get_my_notifications", "get_stock_movements",
+                                      "get_expiry_report", "get_my_shift"}
     # the Owner's page assignment is the source of truth: taking the Products page away removes the catalogue
     cid = db.query(models.User.id).filter_by(email="cashier@test.local").scalar()
     assert books["owner"].put(f"/api/users/{cid}/pages", json={"pages": ["billing", "returns"]}).status_code == 200
@@ -357,7 +358,7 @@ def test_provider_failure_missing_key_and_sign_in(books, claude, db, client, mon
     assert books["owner"].get("/api/ai/assistant/info").json()["configured"] is False
     evts = ask(books["owner"], "What are today's total sales?")  # built-in answer, clearly labelled
     assert evts[-1][0] == "done" and evts[-1][1]["builtin"] is True
-    assert answer_of(evts).startswith("Sales for ") and "AI is off" in answer_of(evts)
+    assert answer_of(evts).startswith("Sales for ") and "ANTHROPIC" not in answer_of(evts)
     assert client.get("/api/ai/assistant/info").status_code == 401
     assert client.post("/api/ai/assistant/ask", json={"question": "hello"}).status_code == 401
 

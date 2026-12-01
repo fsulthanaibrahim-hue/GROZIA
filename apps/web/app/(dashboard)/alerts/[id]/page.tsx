@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { ArrowLeft, CheckCircle2, MessageCircleQuestion, XCircle } from 'lucide-react';
@@ -9,7 +9,7 @@ import { send } from '@/lib/accounts';
 import { ALERT_STATUS, AlertRow, Priority, ReturnRequest } from '@/lib/returns';
 import { FOCUS, INPUT, Modal, PRIMARY_BTN, SECONDARY_BTN } from '@/components/billing';
 import { Notice, useNotice } from '@/components/notice';
-import { ActionTimeline, CompleteBox, PriorityBadge, ReturnDetails, StatusBadge } from '@/components/returns';
+import { ActionTimeline, CancelReturn, CompleteBox, PriorityBadge, ReturnDetails, StatusBadge } from '@/components/returns';
 import { CARD, ErrorBox, Panel, Skeleton } from '@/components/accounts-ui';
 
 type AlertDetail = AlertRow & { rule: { id: number; name: string } | null; recipients: { email: string; role: string; read: boolean }[] };
@@ -31,6 +31,7 @@ export default function AlertDetailPage() {
   const [req, setReq] = useState<ReturnRequest | null>(null);
   const [error, setError] = useState('');
   const [decision, setDecision] = useState<Decision | null>(null);
+  const markedRead = useRef<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -39,7 +40,9 @@ export default function AlertDetailPage() {
       setAlert(a);
       if (a.entity_type === 'return_request') setReq(await getJSON<ReturnRequest>(`/api/returns/${a.entity_id}`));
       setError('');
-      if (!a.read) {
+      // Mark it read once per alert: React starts the page twice in development and both loads see "unread".
+      if (!a.read && markedRead.current !== id) {
+        markedRead.current = id;
         await fetch(`/api/alerts/${id}/read`, { method: 'POST', credentials: 'include' });
         window.dispatchEvent(new Event('grozia:notifications'));
       }
@@ -96,6 +99,14 @@ export default function AlertDetailPage() {
             )}
             {req?.status === 'awaiting_information' && (
               <p className="mt-4 border-t border-[#17261F]/10 pt-4 text-sm text-[#6B3A0A]">Waiting for the cashier to reply. You can still approve or reject now.</p>
+            )}
+            {req?.status === 'cancelled' && req.cancellation && (
+              <p className="mt-4 border-t border-[#17261F]/10 pt-4 text-sm text-[#17261F]/75">
+                Cancelled by {req.cancellation.by}: {req.cancellation.reason}. No refund was paid and stock did not change.
+              </p>
+            )}
+            {req?.can?.cancel && (
+              <div className="mt-3"><CancelReturn r={req} onDone={() => done('Return cancelled. No refund was paid and stock did not change.')} /></div>
             )}
           </section>
 

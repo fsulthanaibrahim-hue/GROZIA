@@ -18,8 +18,8 @@ from datetime import timedelta
 
 import pytest
 
-import finance
-import models
+from app.services import finance
+from app import models
 
 TODAY = finance.today_ist()
 YESTERDAY = TODAY - timedelta(days=1)
@@ -296,7 +296,7 @@ def test_report_exports(shop):
     assert xlsx.status_code == 200 and xlsx.content[:2] == b"PK"
     from openpyxl import load_workbook
     wb = load_workbook(io.BytesIO(xlsx.content))
-    assert wb.sheetnames == ["Summary", "Breakdown", "Payment methods", "Expenses", "Cash verification"]
+    assert wb.sheetnames == ["Summary", "Breakdown", "Payment methods", "Expenses", "Refunds", "Cash verification"]
     values = {r[0]: r[1] for r in wb["Summary"].iter_rows(values_only=True) if r and r[0]}
     assert values["Net revenue"] == 720.4 and values["Net profit / loss"] == -1009.6
     assert acc.get("/api/accounts/reports/export", params={"format": "csv"}).status_code == 422

@@ -6,10 +6,10 @@ from datetime import timedelta
 
 import pytest
 
-import ai
-import ai_assistant as A
-import inventory_data as inv
-import models
+from app.services import ai
+from app.services import ai_assistant as A
+from app.services import inventory_data as inv
+from app import models
 from tests import fake_claude as fc
 from tests.conftest import TODAY
 from tests.test_finance_insights import events

@@ -1,7 +1,7 @@
 """Edit/delete endpoints added so every screen's create-edit-delete works end to end."""
 from datetime import datetime, timedelta, timezone
 
-import models
+from app import models
 
 PRODUCT = {"name": "Milk 1L", "category": "Dairy", "price": 62.5, "gst_rate": 5}
 
@@ -78,7 +78,7 @@ def test_cashier_cannot_change_products(login):
 
 def test_credit_customer_edit_and_delete(login):
     owner = login("owner")
-    cid = owner.post("/api/customers", json={"name": "Rahul", "credit_limit": 5000}).json()["id"]
+    cid = owner.post("/api/customers", json={"name": "Rahul", "credit_limit": 5000, "phone": "9123456780"}).json()["id"]
     r = owner.put(f"/api/customers/{cid}", json={"name": "Rahul K", "credit_limit": 7500, "phone": "9876543210"})
     assert r.status_code == 200
     assert r.json() == {"id": cid, "name": "Rahul K", "phone": "9876543210", "credit_limit": 7500.0}
@@ -89,7 +89,7 @@ def test_credit_customer_edit_and_delete(login):
 def test_customer_phone_must_stay_unique(login):
     owner = login("owner")
     owner.post("/api/customers", json={"name": "A", "credit_limit": 10, "phone": "9876543210"})
-    bid = owner.post("/api/customers", json={"name": "B", "credit_limit": 10}).json()["id"]
+    bid = owner.post("/api/customers", json={"name": "B", "credit_limit": 10, "phone": "9123456780"}).json()["id"]
     r = owner.put(f"/api/customers/{bid}", json={"name": "B", "credit_limit": 10, "phone": "9876543210"})
     assert r.status_code == 409
 
@@ -110,7 +110,7 @@ def test_customer_with_bills_cannot_be_deleted(login, db):
 
 def test_cashier_cannot_edit_customers(login):
     owner = login("owner")
-    cid = owner.post("/api/customers", json={"name": "Rahul", "credit_limit": 5000}).json()["id"]
+    cid = owner.post("/api/customers", json={"name": "Rahul", "credit_limit": 5000, "phone": "9123456780"}).json()["id"]
     cashier = login("cashier")
     assert cashier.put(f"/api/customers/{cid}", json={"name": "X", "credit_limit": 1}).status_code == 403
     assert cashier.delete(f"/api/customers/{cid}").status_code == 403

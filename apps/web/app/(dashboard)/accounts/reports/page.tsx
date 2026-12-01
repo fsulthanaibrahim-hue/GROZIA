@@ -19,6 +19,12 @@ type Report = {
   expenses_by_category: { category: string; label: string; amount: number }[];
   cash: { days: number; verified_days: number; matched: number; shortage: number; excess: number; total_difference: number;
           unverified_dates_with_cash_sales: string[]; records: { date: string; status: string; expected: number; actual: number; difference: number; verified_by: string | null }[] };
+  returns: {
+    refunds: { number: string; date: string; bill: string; product: string; quantity: number; method: string | null; condition: string; amount: number }[];
+    refund_total: number;
+    cancelled: { number: string; date: string; bill: string; product: string; quantity: number; reason: string | null }[];
+    pending_now: number;
+  };
 };
 
 export default function ReportsPage() {
@@ -33,6 +39,7 @@ export default function ReportsPage() {
   const reportKey = `${report?.breakdown.length}|${report?.breakdown[0]?.key ?? ''}`;
   const breakdown = useClientPage(report?.breakdown, reportKey);
   const cashRows = useClientPage(report?.cash.records, reportKey);
+  const refundRows = useClientPage(report?.returns.refunds, reportKey);
   const [error, setError] = useState('');
   const [exporting, setExporting] = useState<'pdf' | 'xlsx' | null>(null);
 
@@ -210,6 +217,42 @@ export default function ReportsPage() {
                 </table>
               </div>
               <Pagination page={cashRows.page} pages={cashRows.pages} onPage={cashRows.setPage} label="Verifications" /></div>
+            )}
+          </Panel>
+          <Panel title="Returns and refunds">
+            <p className="text-sm">
+              <b>{report.returns.refunds.length}</b> refund{report.returns.refunds.length === 1 ? '' : 's'} paid · <b className="tabular-nums">{inr(report.returns.refund_total)}</b>
+              {' '}· {report.returns.cancelled.length} cancelled (no refund){report.returns.pending_now > 0 && ` · ${report.returns.pending_now} still open now`}
+            </p>
+            {report.returns.refunds.length > 0 && (
+              <div className="-mx-5 mt-4 border-t border-[#17261F]/10"><div className="overflow-x-auto">
+                <table className="w-full min-w-[620px] text-left text-sm tabular-nums">
+                  <thead><tr className="border-b border-[#17261F]/12 text-xs text-[#17261F]/60">
+                    {['Return', 'Paid on', 'Bill', 'Product', 'Qty', 'Method', 'Amount'].map((h, i) => <th key={h} className={`px-4 py-2.5 font-medium ${i >= 4 && i !== 5 ? 'text-right' : ''}`}>{h}</th>)}
+                  </tr></thead>
+                  <tbody>
+                    {refundRows.pageRows.map(r => (
+                      <tr key={r.number} className="border-b border-[#17261F]/8 last:border-b-0">
+                        <td className="px-4 py-2.5 font-semibold">{r.number}</td>
+                        <td className="px-4 py-2.5">{longDate(r.date)}</td>
+                        <td className="px-4 py-2.5">{r.bill}</td>
+                        <td className="px-4 py-2.5">{r.product}{r.condition === 'damaged' && <span className="text-xs text-[#17261F]/55"> (damaged)</span>}</td>
+                        <td className="px-4 py-2.5 text-right">{r.quantity}</td>
+                        <td className="px-4 py-2.5 uppercase">{r.method}</td>
+                        <td className="px-4 py-2.5 text-right font-semibold">{inr(r.amount)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <Pagination page={refundRows.page} pages={refundRows.pages} onPage={refundRows.setPage} label="Refunds" /></div>
+            )}
+            {report.returns.cancelled.length > 0 && (
+              <ul className="mt-4 space-y-1 text-sm text-[#17261F]/75">
+                {report.returns.cancelled.map(c => (
+                  <li key={c.number}>{c.number} · {longDate(c.date)} · {c.quantity} × {c.product} (bill {c.bill}) cancelled: {c.reason}</li>
+                ))}
+              </ul>
             )}
           </Panel>
         </>

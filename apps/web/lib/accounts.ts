@@ -122,7 +122,7 @@ export const longDate = (iso: string) =>
 export const pct = (n: number | null) => (n === null ? '—' : `${n.toFixed(2)}%`);
 
 /** POST/PUT helper: returns the parsed body or a readable error (server's message when there is one). */
-export async function send<T>(path: string, method: 'POST' | 'PUT', body: unknown): Promise<{ ok: true; data: T } | { ok: false; error: string }> {
+export async function send<T>(path: string, method: 'POST' | 'PUT' | 'PATCH', body: unknown): Promise<{ ok: true; data: T } | { ok: false; error: string }> {
   try {
     const res = await fetch(path, {
       method,

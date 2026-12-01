@@ -2,7 +2,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-import models
+from app import models
 
 
 @pytest.fixture
@@ -147,9 +147,11 @@ def test_valid_discounts_still_calculate_correctly(login, products):
     b = r.json()["bill"]
     assert (b["subtotal"], b["bill_discount"], b["discount_total"], b["total"]) == (719.0, 10.25, 15.75, 703.25)
     assert [i["discount"] for i in b["items"]] == [5.5, 0.0, 0.0]
-    # a discount equal to the whole amount is allowed (free item), more than it is not
-    assert checkout(cashier, "9876543210", "Priya", [{"product_id": products["Bread"], "quantity": 1, "discount": 45}]).status_code == 200
-    assert checkout(cashier, "9876543210", "Priya", [{"product_id": products["Bread"], "quantity": 1, "discount": "45.01"}]).status_code == 422
+    # a discount equal to the whole amount is allowed (free item), more than it is not. A cashier needs an
+    # Owner / Store Manager approval above their limit (tests/test_cashier_module.py), so the Owner bills these.
+    owner = login("owner")
+    assert checkout(owner, "9876543210", "Priya", [{"product_id": products["Bread"], "quantity": 1, "discount": 45}]).status_code == 200
+    assert checkout(owner, "9876543210", "Priya", [{"product_id": products["Bread"], "quantity": 1, "discount": "45.01"}]).status_code == 422
 
 
 def test_database_refuses_negative_discounts(login, products, db):

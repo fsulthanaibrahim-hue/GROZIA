@@ -9,6 +9,9 @@ import { ChatMessage, askAI } from '@/lib/ai';
 import { FOCUS, Modal, SECONDARY_BTN } from '@/components/billing';
 import { CARD, ErrorBox } from '@/components/accounts-ui';
 import { Answer } from '@/components/ai-insights';
+import { AIStatusNotice } from '@/components/ai-status';
+import { Pagination } from '@/components/pagination';
+import type { Paged } from '@/lib/pagination';
 
 /**
  * The one ChatGPT-style chat used by GROZIA's assistants: the universal GROZIA AI Assistant (/api/ai/assistant, on its
@@ -18,6 +21,7 @@ import { Answer } from '@/components/ai-insights';
  */
 
 const MAX = 500;
+const CONV_PAGE_SIZE = 20; // conversations per page in the history list (newest first)
 
 export type ChatInfo = {
   configured: boolean; model: string; greeting: string; suggestions?: string[]; role?: string;
@@ -35,7 +39,7 @@ async function call(path: string, method: 'POST' | 'PATCH' | 'DELETE', body?: un
 }
 
 export function AssistantChat({
-  api, title, infoPath, page, variant = 'page', fallbackGreeting, fallbackSuggestions = [], placeholder, footnote, onClose,
+  api, title, infoPath, page, variant = 'page', fallbackGreeting, fallbackSuggestions = [], placeholder, footnote, offlineNote, onClose,
 }: {
   api: string;                    // '/api/ai/assistant' or '/api/ai/finance'
   title: string;                  // header text when no named chat is open
@@ -46,6 +50,7 @@ export function AssistantChat({
   fallbackSuggestions?: string[];
   placeholder: string;
   footnote: string;
+  offlineNote?: string;           // the sentence shown when AI is unavailable (default: a general one)
   onClose?: () => void;           // panel: close button
 }) {
   const [info, setInfo] = useState<ChatInfo | null>(null);
@@ -65,16 +70,25 @@ export function AssistantChat({
   const abortRef = useRef<AbortController | null>(null);
   const panel = variant === 'panel';
 
-  const loadList = useCallback(async () => {
+  // The history is paged on the server: every conversation stays reachable, newest first.
+  const [convPage, setConvPage] = useState(1);
+  const [convPages, setConvPages] = useState(1);
+  const convPageRef = useRef(1);
+  const loadList = useCallback(async (target?: number) => {
+    const want = target ?? convPageRef.current;
     try {
-      setConvs((await getJSON<Conversation[]>(`${api}/conversations`)) ?? []);
+      const d = await getJSON<Paged<Conversation>>(`${api}/conversations?page=${want}&page_size=${CONV_PAGE_SIZE}`);
+      if (!d) return;
+      convPageRef.current = d.page; // the server moves a page past the end (after a delete) back to the last one
+      setConvPage(d.page);
+      setConvPages(d.pages);
+      setConvs(d.items);
     } catch (e) {
       setError((e as Error).message);
     }
   }, [api]);
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- loading server data into state
     loadList();
     return () => abortRef.current?.abort();
   }, [loadList]);
@@ -114,7 +128,7 @@ export function AssistantChat({
       const c = (await call(`${api}/conversations`, 'POST')) as Conversation;
       setActiveId(c.id);
       setMessages([]);
-      await loadList();
+      await loadList(1); // the new chat is the newest: show the first page
     } catch (e) {
       setError((e as Error).message);
     }
@@ -163,7 +177,7 @@ export function AssistantChat({
       busyRef.current = false;
       setBusy(false);
       setStatus('');
-      loadList();
+      loadList(1); // the chat just answered moves to the top of the list
       inputRef.current?.focus();
     }
   }, [activeId, loadList, api, page]);
@@ -226,6 +240,7 @@ export function AssistantChat({
           </ul>
         )}
       </div>
+      <Pagination page={convPage} pages={convPages} onPage={p => loadList(p)} label="Conversations" compact />
       <p className="border-t border-[#17261F]/10 px-3 py-2 text-[11px] text-[#17261F]/50">Only you can see your conversations.</p>
     </aside>
   );
@@ -238,6 +253,7 @@ export function AssistantChat({
         className={panel ? 'flex min-h-0 flex-1 flex-col' : `${CARD} flex h-[calc(100dvh-13rem)] min-h-[480px] flex-col lg:h-[calc(100dvh-15rem)] lg:min-h-[520px]`}>
         <header className="flex items-center gap-1.5 border-b border-[#17261F]/10 px-3 py-2.5 sm:px-4">
           <button onClick={() => setSidebar(true)} aria-label="Show conversations" className={`rounded-md p-2 ${panel ? '' : 'lg:hidden'} ${FOCUS}`}><Menu size={18} /></button>
+          {panel && <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#1F7A4D] text-white"><Sparkles size={16} /></span>}
           <h2 className="font-display min-w-0 flex-1 truncate text-base font-semibold">
             {active && active.title !== 'New chat' ? active.title : title}
           </h2>
@@ -260,7 +276,7 @@ export function AssistantChat({
           {loadingChat ? (
             <div className="flex h-full items-center justify-center text-sm text-[#17261F]/60"><Loader2 className="mr-2 animate-spin" size={16} /> Loading conversation…</div>
           ) : messages.length === 0 ? (
-            <Welcome info={info} greeting={info?.greeting ?? fallbackGreeting} suggestions={suggestions} compact={panel} onPick={q => send(q)} />
+            <Welcome info={info} greeting={info?.greeting ?? fallbackGreeting} suggestions={suggestions} compact={panel} offlineNote={offlineNote} onPick={q => send(q)} />
           ) : messages.map((m, i) => m.role === 'user' ? (
             <div key={i} className="ml-auto w-fit max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-br-sm bg-[#17261F] px-4 py-2.5 text-sm text-[#EAEFE7]">{m.content}</div>
           ) : (
@@ -332,19 +348,14 @@ export function AssistantChat({
   );
 }
 
-function Welcome({ info, greeting, suggestions, compact, onPick }: {
-  info: ChatInfo | null; greeting: string; suggestions: string[]; compact: boolean; onPick: (q: string) => void;
+function Welcome({ info, greeting, suggestions, compact, offlineNote, onPick }: {
+  info: ChatInfo | null; greeting: string; suggestions: string[]; compact: boolean; offlineNote?: string; onPick: (q: string) => void;
 }) {
   return (
     <div className={`mx-auto flex max-w-xl flex-col items-center text-center ${compact ? 'py-4' : 'py-6 sm:py-10'}`}>
       <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#F2B705]/25 text-[#6B4E00]"><Sparkles size={24} /></span>
-      <p className={`font-display mt-4 font-semibold ${compact ? 'text-base' : 'text-lg sm:text-xl'}`}>{greeting}</p>
-      {info && !info.configured && (
-        <p role="status" className="mt-3 rounded-md bg-[#F2B705]/15 px-3 py-2 text-sm">
-          AI is off, so GROZIA answers common questions directly from your records (summaries, sales, profit, stock, bills,
-          customers, complaints, returns, alerts). For full AI conversation, add ANTHROPIC_API_KEY to services/api/.env and restart the API.
-        </p>
-      )}
+      <p className={`font-display mt-4 whitespace-pre-line font-semibold ${compact ? 'text-base' : 'text-lg sm:text-xl'}`}>{greeting}</p>
+      {info && !info.configured && <AIStatusNotice context="chat" message={offlineNote} className="mt-3 text-left" />}
       <div className={`mt-6 grid w-full gap-2 ${compact ? '' : 'sm:grid-cols-2'}`}>
         {suggestions.map(s => (
           <button key={s} onClick={() => onPick(s)}

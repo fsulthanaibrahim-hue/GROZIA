@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { AIStatusNotice } from '@/components/ai-status';
 import {
   Sparkles, RefreshCw, TrendingUp, TrendingDown, Minus, Send, MessageSquarePlus, Lightbulb, AlertTriangle, Database, Loader2,
 } from 'lucide-react';
@@ -98,7 +99,7 @@ export function AIInsights() {
             {!data!.analysis && <DataNotes notes={showing.data_notes} />}
           </>
         )}
-        {data && <AskAI configured={data.ai.configured} profit={data.figures.scope.profit} />}
+        {/* No chat here: questions are asked on the AI Assistant page (sidebar), the one shared chat. */}
       </div>
     </section>
   );
@@ -252,12 +253,7 @@ function AnalysisPanel({ analysis, configured, model, profit, generating, error,
       </div>
       {error && <div className="mt-3"><ErrorBox message={error} /></div>}
       {generating && <p className="mt-3 text-sm text-[#17261F]/65" role="status">Claude is reading this period&rsquo;s figures. This can take up to a minute.</p>}
-      {!configured && (
-        <p className="mt-2 text-sm text-[#17261F]/75">
-          AI is off: add <code className="rounded bg-white px-1">ANTHROPIC_API_KEY</code> to <code className="rounded bg-white px-1">services/api/.env</code> and restart the API.
-          The figures on this panel are calculated by GROZIA and work without it.
-        </p>
-      )}
+      {!configured && <AIStatusNotice context="analysis" className="mt-3 bg-white/70" />}
       {configured && !analysis && !generating && (
         <p className="mt-2 text-sm text-[#17261F]/70">Generate a written analysis and recommendations from the figures above.</p>
       )}
@@ -319,22 +315,48 @@ const SUGGESTIONS = [
 
 /** **bold**, "- " bullets and paragraphs - the only formatting the assistant is asked to use. Rendered as text (no HTML). */
 export function Answer({ text }: { text: string }) {
+  // A small, safe subset of Markdown: paragraphs, "- " bullets, **bold**, "### " headings and | tables |.
+  // Everything is rendered as text (no HTML), so nothing in an answer can run as code.
   const inline = (s: string) => s.split(/(\*\*[^*]+\*\*)/g).map((part, i) =>
     part.startsWith('**') && part.endsWith('**') ? <strong key={i}>{part.slice(2, -2)}</strong> : <span key={i}>{part}</span>);
+  const cells = (row: string) => row.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(c => c.trim());
   const blocks: React.ReactNode[] = [];
   let list: string[] = [];
-  const flush = () => {
+  let rows: string[] = [];
+  const flushList = () => {
     if (list.length) blocks.push(<ul key={`u${blocks.length}`} className="list-disc space-y-0.5 pl-5">{list.map((l, i) => <li key={i}>{inline(l)}</li>)}</ul>);
     list = [];
   };
+  const flushTable = () => {
+    if (rows.length) {
+      const body = rows.filter(r => !/^\s*\|?\s*:?-{2,}/.test(r));  // drop the |---| separator line
+      const [head, ...rest] = body.map(cells);
+      blocks.push(
+        <div key={`t${blocks.length}`} className="overflow-x-auto rounded-md border border-[#17261F]/12 bg-white">
+          <table className="w-full text-left text-[13px]">
+            {head && <thead className="bg-[#EAEFE7]/70"><tr>{head.map((h, i) => <th key={i} scope="col" className="px-2.5 py-1.5 font-semibold">{inline(h)}</th>)}</tr></thead>}
+            <tbody>{rest.map((r, i) => (
+              <tr key={i} className="border-t border-[#17261F]/8">{r.map((c, j) => <td key={j} className="px-2.5 py-1.5 align-top tabular-nums">{inline(c)}</td>)}</tr>
+            ))}</tbody>
+          </table>
+        </div>,
+      );
+    }
+    rows = [];
+  };
   for (const line of text.split('\n')) {
+    if (/^\s*\|.*\|\s*$/.test(line)) { flushList(); rows.push(line); continue; }
+    flushTable();
     if (/^\s*[-•*]\s+/.test(line)) list.push(line.replace(/^\s*[-•*]\s+/, ''));
     else {
-      flush();
-      if (line.trim()) blocks.push(<p key={`p${blocks.length}`}>{inline(line)}</p>);
+      flushList();
+      const h = /^\s*#{1,4}\s+(.*)$/.exec(line);
+      if (h) blocks.push(<p key={`h${blocks.length}`} className="font-display pt-1 text-[15px] font-semibold">{inline(h[1])}</p>);
+      else if (line.trim()) blocks.push(<p key={`p${blocks.length}`}>{inline(line)}</p>);
     }
   }
-  flush();
+  flushList();
+  flushTable();
   return <div className="space-y-2">{blocks}</div>;
 }
 
@@ -344,10 +366,11 @@ type AskOptions = {
   intro?: string;
   suggestions?: string[];
   placeholder?: string;
+  fill?: boolean; // fill the parent's height (a side panel) instead of a fixed-height box
 };
 
 /** The question-and-answer panel, shared by the dashboard's business assistant and the AI Inventory Assistant. */
-export function AskAI({ configured, profit, base = '/api/ai', title = 'Ask AI about your business', intro, suggestions, placeholder }:
+export function AskAI({ configured, profit, base = '/api/ai', title = 'Ask AI about your business', intro, suggestions, placeholder, fill = false }:
   { configured: boolean; profit: boolean } & AskOptions) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [conversationId, setConversationId] = useState<number | null>(null);
@@ -396,7 +419,7 @@ export function AskAI({ configured, profit, base = '/api/ai', title = 'Ask AI ab
         status: d => { used.push(d.text); setStatus(`${d.text}…`); update(a => ({ ...a, data_used: [...used] })); },
         text: d => { setStatus(''); update(a => ({ ...a, content: a.content + d.delta })); },
         reset: () => update(a => ({ ...a, content: '' })),
-        done: d => update(a => ({ ...a, id: d.message_id, status: d.status, data_used: d.data_used })),
+        done: d => update(a => ({ ...a, id: d.message_id, status: d.status, data_used: d.data_used, builtin: d.builtin })),
         error: d => update(a => ({ ...a, content: d.message, status: 'error' })),
       }, ctrl.signal, base);
     } catch (e) {
@@ -413,8 +436,8 @@ export function AskAI({ configured, profit, base = '/api/ai', title = 'Ask AI ab
   }, [conversationId, base]);
 
   return (
-    <div className="rounded-xl border border-[#17261F]/12">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#17261F]/10 px-4 py-3">
+    <div className={fill ? 'flex h-full min-h-0 flex-col' : 'rounded-xl border border-[#17261F]/12'}>
+      <div className={`flex flex-wrap items-center justify-between gap-2 border-b border-[#17261F]/10 px-4 py-3 ${fill ? 'pr-12' : ''}`}>
         <h3 className="font-display flex items-center gap-2 text-base font-semibold"><Sparkles size={16} className="text-[#B8860B]" /> {title}</h3>
         {messages.length > 0 && (
           <button onClick={() => { setMessages([]); setConversationId(null); setError(''); }} disabled={busy}
@@ -423,14 +446,9 @@ export function AskAI({ configured, profit, base = '/api/ai', title = 'Ask AI ab
           </button>
         )}
       </div>
-      {!configured && (
-        <p role="status" className="mx-4 mt-3 rounded-md bg-[#F2B705]/15 px-3 py-2 text-sm">
-          AI is off, so GROZIA answers common questions directly from your records. For full AI answers, add ANTHROPIC_API_KEY to
-          services/api/.env and restart the API.
-        </p>
-      )}
+      {!configured && <AIStatusNotice context="chat" className="mx-4 mt-3" />}
       <>
-          <div ref={listRef} className="max-h-[420px] space-y-3 overflow-y-auto px-4 py-4" aria-live="polite">
+          <div ref={listRef} className={`${fill ? 'min-h-0 flex-1' : 'max-h-[420px]'} space-y-3 overflow-y-auto px-4 py-4`} aria-live="polite">
             {messages.length === 0 && (
               <div>
                 <p className="mb-2 text-sm text-[#17261F]/65">
@@ -449,6 +467,9 @@ export function AskAI({ configured, profit, base = '/api/ai', title = 'Ask AI ab
               <div key={i} className={`max-w-[95%] rounded-2xl rounded-bl-sm px-3.5 py-2.5 text-sm ${m.status === 'error' ? 'bg-[#C8321E]/8 text-[#7A1C10]' : 'bg-[#F6F9F4]'}`}>
                 {m.content ? <Answer text={m.content} /> : <span className="inline-flex items-center gap-2 text-[#17261F]/60"><Loader2 size={14} className="animate-spin" /> {status || 'Thinking…'}</span>}
                 {m.content && busy && i === messages.length - 1 && status && <p className="mt-1 text-xs text-[#17261F]/55">{status}</p>}
+                {m.builtin && m.content && (
+                  <p className="mt-2 text-[11px] font-semibold text-[#6B4E00]">Built-in answer calculated from your records (not AI)</p>
+                )}
                 {!!m.data_used?.length && (
                   <p className="mt-2 flex flex-wrap items-center gap-1 text-[11px] text-[#17261F]/55">
                     <Database size={11} /> {m.data_used.join(' · ')}
