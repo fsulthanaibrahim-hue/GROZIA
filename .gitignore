@@ -33,3 +33,9 @@ build/
 backups/
 grozia_backup*.sql
 
+
+# Browser test suite outputs (screenshots, logs, test mailbox, lock)
+tests/e2e/out/
+tests/e2e/shots*/
+tests/e2e/mailbox/
+tests/e2e/theme_shots/
