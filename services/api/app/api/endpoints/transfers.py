@@ -10,8 +10,9 @@
   POST /api/transfers/{id}/dispatch           Store Manager / Owner, after approval              -> in_transit
   POST /api/transfers/{id}/receive            Store Manager / Owner                              -> received / partially_received
   POST /api/transfers/{id}/cancel             requester (pending) or Owner (pending / approved)  -> cancelled
-Everything needs the Inventory (products) page and the Owner or Store Manager role; Cashiers and Accountants get 403.
-The Owner-only steps are checked again in the service, so no route or client can skip them."""
+Changing a transfer needs the Inventory (products) page and the Owner or Store Manager role. Accountants may READ the
+list and a transfer's details (stock valuation and audit), nothing else; Cashiers get 403 everywhere. The Owner-only
+steps are checked again in the service, so no route or client can skip them."""
 import uuid
 from typing import Literal, Optional
 
@@ -21,13 +22,23 @@ from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app import models
-from app.api.dependencies import forbid_roles, require_page
+from app.api.dependencies import forbid_roles, get_current_user, require_page
 from app.db.session import get_db
 from app.services import transfers
 from app.utils.pagination import PageParams, envelope, page_params, paginate
 
 router = APIRouter()
 _staff = forbid_roles(["Cashier", "Accountant"])
+
+
+def _viewer(user: dict = Depends(get_current_user), db: Session = Depends(get_db)) -> dict:
+    """Who may read transfers: the Owner / Store Manager with the Inventory page, or an Accountant (read-only)."""
+    role = user.get("role")
+    if role == "Accountant":
+        return user
+    if role not in transfers.MANAGERS:
+        raise HTTPException(status_code=403, detail=f"Forbidden: Role {role} cannot view stock transfers")
+    return require_page("products")(user, db)
 LOC = {"store": models.STORE_ID, "godown": models.GODOWN_ID}
 
 
@@ -39,6 +50,7 @@ class LineIn(_In):
     product_id: int
     quantity: int = Field(ge=1, le=1_000_000)
     note: Optional[str] = Field(default=None, max_length=300)
+    batch_id: Optional[int] = None   # move exactly this source batch (left out: first expiry first out at dispatch)
 
 
 class TransferIn(_In):
@@ -48,6 +60,8 @@ class TransferIn(_In):
     reason: str = Field(min_length=3, max_length=300)
     notes: Optional[str] = Field(default=None, max_length=500)
     client_request_id: Optional[uuid.UUID] = None
+    # Owner only: approve, dispatch and receive it now, in one transaction (a Store Manager's request waits for approval)
+    move_now: bool = False
 
 
 class QtyIn(_In):
@@ -120,7 +134,7 @@ def location_stock(search: str = Query(default="", max_length=80), source: Liter
 @router.get("/api/transfers")
 def list_transfers(status: Optional[str] = Query(default=None, pattern="^(open|pending_approval|approved|rejected|in_transit|received|partially_received|cancelled)$"),
                    search: str = Query(default="", max_length=80), p: PageParams | None = Depends(page_params),
-                   db: Session = Depends(get_db), user: dict = Depends(require_page("products")), _s: dict = Depends(_staff)):
+                   db: Session = Depends(get_db), user: dict = Depends(_viewer)):
     T = models.StockTransfer
     q = db.query(T)
     if status == "open":
@@ -137,20 +151,29 @@ def list_transfers(status: Optional[str] = Query(default=None, pattern="^(open|p
         q = q.filter(or_(*conds))
     rows, total, p = paginate(q.order_by(T.id.desc()), p or PageParams(1, 20))
     return envelope([transfers.serialize(db, t) for t in rows], total, p, counts=transfers.counts(db),
-                    can_approve=user.get("role") == "Owner")
+                    can_approve=user.get("role") == "Owner", can_request=user.get("role") in transfers.MANAGERS)
 
 
 @router.post("/api/transfers", status_code=201)
 def create_transfer(body: TransferIn, db: Session = Depends(get_db), user: dict = Depends(require_page("products")),
                     _s: dict = Depends(_staff)):
+    if body.move_now and user.get("role") != "Owner":
+        raise HTTPException(status_code=403, detail="Only the Owner can move stock without approval. Send it as a transfer request.")
+    if body.client_request_id is not None:
+        done = db.query(models.StockTransfer).filter(models.StockTransfer.client_request_id == body.client_request_id).first()
+        if done is not None:   # a repeated click: the first submission already did the work
+            return transfers.serialize(db, done, full=True)
     t = transfers.create(db, user, from_location=LOC[body.from_location], to_location=LOC[body.to_location],
                          items=[i.model_dump() for i in body.items], reason=body.reason, notes=body.notes,
                          client_request_id=body.client_request_id)
+    if body.move_now:
+        db.flush()
+        t = transfers.move_now(db, user, t, body.notes)
     return _done(db, t)
 
 
 @router.get("/api/transfers/{tid}")
-def get_transfer(tid: int, db: Session = Depends(get_db), user: dict = Depends(require_page("products")), _s: dict = Depends(_staff)):
+def get_transfer(tid: int, db: Session = Depends(get_db), user: dict = Depends(_viewer)):
     t = db.get(models.StockTransfer, tid)
     if t is None:
         raise HTTPException(status_code=404, detail="Transfer not found")
@@ -158,8 +181,9 @@ def get_transfer(tid: int, db: Session = Depends(get_db), user: dict = Depends(r
     me = db.query(models.User.id).filter(models.User.email == user["sub"]).scalar()
     role = user.get("role")
     # what THIS user may do now (the service checks the same rules again)
+    manager = role in transfers.MANAGERS   # an Accountant reads only
     out["can"] = {"approve": role == "Owner" and t.status == "pending_approval",
-                  "dispatch": t.status == "approved", "receive": t.status == "in_transit",
+                  "dispatch": manager and t.status == "approved", "receive": manager and t.status == "in_transit",
                   "cancel": (t.status == "pending_approval" and (role == "Owner" or t.requested_by == me))
                             or (t.status == "approved" and role == "Owner")}
     return out

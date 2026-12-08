@@ -1,6 +1,7 @@
 """Request and response bodies for batches (validated by pydantic)."""
 
 from datetime import date
+from decimal import Decimal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -43,3 +44,10 @@ class ShelfBatchIn(BaseModel):
     def _dates(self):
         check_dates(self.manufactured_on, self.expires_on, allow_past_expiry=True)  # stock on the shelf may already be expired
         return self
+
+
+class BatchCostIn(BaseModel):
+    """Record or correct what the shop paid per unit for a batch (Owner, Store Manager, Accountant)."""
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    unit_cost: Decimal = Field(ge=0, max_digits=10, decimal_places=2)
+    reason: str = Field(min_length=3, max_length=300)

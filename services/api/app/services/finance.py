@@ -26,6 +26,7 @@ from sqlalchemy import case, func
 from sqlalchemy.orm import Session
 
 from app import models
+from app.services import costing
 from app.core.config import IST
 
 CENT = Decimal("0.01")
@@ -136,9 +137,9 @@ def daily_totals(db: Session, start: date, end: date) -> dict[date, DayTotals]:
         db.query(
             BILL_DATE.label("d"),
             func.coalesce(func.sum(I.tax_amount), 0),
-            func.coalesce(func.sum(I.unit_cost * I.quantity), 0),
-            func.count(case((I.unit_cost.is_(None), 1))),
-            func.coalesce(func.sum(case((I.unit_cost.is_(None), I.line_total), else_=0)), 0),
+            func.coalesce(func.sum(costing.LINE_COST), 0),
+            func.count(case((costing.LINE_COST.is_(None), 1))),
+            func.coalesce(func.sum(case((costing.LINE_COST.is_(None), I.line_total), else_=0)), 0),
             func.count(case((I.gst_rate.is_(None), 1))),
         )
         .join(B, I.bill_id == B.id)
@@ -161,7 +162,7 @@ def daily_totals(db: Session, start: date, end: date) -> dict[date, DayTotals]:
             func.coalesce(func.sum(R.refund_amount), 0),
             func.coalesce(func.sum(R.refund_tax), 0),
             func.coalesce(func.sum(case((R.refund_method == "cash", R.refund_amount), else_=0)), 0),
-            func.coalesce(func.sum(case((R.item_condition.in_(models.RESTOCKABLE_CONDITIONS) & I.unit_cost.isnot(None), I.unit_cost * R.quantity),
+            func.coalesce(func.sum(case((R.item_condition.in_(models.RESTOCKABLE_CONDITIONS) & costing.LINE_COST.isnot(None), costing.returned_cost_sql(R.quantity)),
                                         else_=0)), 0),
         )
         .join(I, I.id == R.bill_item_id)
@@ -270,8 +271,12 @@ def cash_figures(db: Session, d: date) -> dict[str, Decimal]:
         .group_by(M.direction)
         .all()
     )
+    CR = models.CustomerReceipt  # customers paying their account in cash that day
+    cash_receipts = money(db.query(func.coalesce(func.sum(CR.amount), 0))
+                          .filter(CR.receipt_date == d, CR.method == "cash", CR.status == "posted").scalar())
     return {
         "cash_sales": t.cash_sales,
+        "cash_receipts": cash_receipts,
         "cash_bills": t.cash_count,
         "cash_refunds": t.cash_refunds,  # refunds paid out of the till that day
         "cash_inflows": money(rows.get("in", 0)),
@@ -281,7 +286,7 @@ def cash_figures(db: Session, d: date) -> dict[str, Decimal]:
 
 
 def expected_cash(opening: Decimal, fig: dict[str, Decimal]) -> Decimal:
-    return money(opening + fig["cash_sales"] - fig["cash_refunds"] + fig["cash_inflows"]
+    return money(opening + fig["cash_sales"] + fig.get("cash_receipts", 0) - fig["cash_refunds"] + fig["cash_inflows"]
                  - fig["cash_outflows"] - fig["cash_expenses"])
 
 

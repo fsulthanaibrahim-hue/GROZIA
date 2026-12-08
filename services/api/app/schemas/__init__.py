@@ -10,7 +10,7 @@ from app.schemas.accounts import (  # noqa: F401
 from app.schemas.alerts import AlertRuleIn  # noqa: F401
 from app.schemas.billing import (  # noqa: F401
     BillItemIn,
-    CheckoutIn,
+    CheckoutIn, QuoteIn,
     DiscountApprovalIn,
     HeldBillIn,
     OptionalReasonIn,
@@ -33,6 +33,7 @@ from app.schemas.product import (  # noqa: F401
 from app.schemas.returns import (  # noqa: F401
     CancelReturnIn,
     CompleteReturnIn,
+    EmailRetryIn,
     RemarksIn,
     RequiredTextIn,
     ReturnBatchIn,

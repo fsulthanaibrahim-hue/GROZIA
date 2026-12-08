@@ -59,12 +59,12 @@ def test_many_qr_codes_and_barcodes_on_one_product(owner, db):
 def test_edit_label_and_batch_link(owner, login, db):
     p = new_product(owner, barcode=ean("890100000200"))
     owner.post(f"/api/inventory/products/{p['id']}/stock", json={"kind": "count", "quantity": 0})
-    r = owner.post(f"/api/inventory/products/{p['id']}/stock", json={"kind": "received", "quantity": 20, "batch_number": "B1",
+    r = owner.post(f"/api/inventory/products/{p['id']}/stock", json={"kind": "received", "unit_cost": 10, "quantity": 20, "batch_number": "B1",
                    "manufactured_on": str(TODAY - timedelta(days=2)), "expires_on": str(TODAY + timedelta(days=30)),
                    "batch_code_kind": "qr", "generate_batch_code": True})
     assert r.status_code == 200 and r.json()["codes"][0]["kind"] == "qr"           # workflow C: the saved code is returned
     b1 = r.json()["batch"]["id"]
-    owner.post(f"/api/inventory/products/{p['id']}/stock", json={"kind": "received", "quantity": 5, "batch_number": "B2"})
+    owner.post(f"/api/inventory/products/{p['id']}/stock", json={"kind": "received", "unit_cost": 10, "quantity": 5, "batch_number": "B2"})
     b2 = db.query(models.StockBatch).filter_by(batch_number="B2").one().id
     qr = add(owner, p["id"], kind="qr", generate=True).json()
     r = owner.patch(f"/api/product-codes/{qr['id']}", json={"label": "Fridge door", "batch_id": b2})   # workflow D
@@ -73,7 +73,7 @@ def test_edit_label_and_batch_link(owner, login, db):
     assert owner.patch(f"/api/product-codes/{qr['id']}", json={"batch_id": None}).json()["code"]["batch_id"] is None
     other = new_product(owner, name="Other")
     owner.post(f"/api/inventory/products/{other['id']}/stock", json={"kind": "count", "quantity": 0})
-    owner.post(f"/api/inventory/products/{other['id']}/stock", json={"kind": "received", "quantity": 1, "batch_number": "X"})
+    owner.post(f"/api/inventory/products/{other['id']}/stock", json={"kind": "received", "unit_cost": 10, "quantity": 1, "batch_number": "X"})
     xb = db.query(models.StockBatch).filter_by(batch_number="X").one().id
     assert owner.patch(f"/api/product-codes/{qr['id']}", json={"batch_id": xb}).status_code == 422     # not this product's
     primary = db.query(models.ProductCode).filter_by(product_id=p["id"], is_primary=True).one()

@@ -29,7 +29,8 @@ async def database_unavailable(request: Request, exc: OperationalError):
     # Connection refused, server restarting, network drop, etc. Report it as a
     # temporary outage instead of a generic 500 so clients can show a real message.
     logger.error("Database error on %s %s: %s", request.method, request.url.path, exc.orig)
-    return JSONResponse(status_code=503, content={"detail": "Database is unavailable. Please try again shortly."})
+    return JSONResponse(status_code=503, content={"detail": "Database is unavailable. Please try again shortly. "
+                                                            "(If this continues, start Docker Desktop: the GROZIA database runs there.)"})
 
 
 async def schema_mismatch(request: Request, exc: ProgrammingError):
@@ -38,7 +39,12 @@ async def schema_mismatch(request: Request, exc: ProgrammingError):
     if getattr(exc.orig, "pgcode", None) in ("42703", "42P01"):  # undefined column / undefined table
         logger.error("Database schema is behind the code (%s) on %s %s: %s. Run: alembic upgrade head",
                      schema_behind() or "version unknown", request.method, request.url.path, str(exc.orig).splitlines()[0])
-        return JSONResponse(status_code=503, content={"detail": "The system is being updated. Please try again in a minute."})
+        behind = schema_behind()
+        detail = ("The database is not up to date with this version of GROZIA"
+                  + (f" (database {behind.replace(' < ', ', code ')})" if behind else "")
+                  + ". Nothing was saved. The administrator must run: alembic upgrade head") if behind else \
+            "The system is being updated. Please try again in a minute."
+        return JSONResponse(status_code=503, content={"detail": detail})
     raise exc
 
 

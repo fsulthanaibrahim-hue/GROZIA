@@ -65,7 +65,7 @@ def test_submit_creates_alert_for_manager_and_owner(world, db):
     assert recipients == {"manager@test.local", "owner@test.local"}
     for who in ("m", "o"):
         assert unread(world[who]) == 1
-        assert world[who].get("/api/alerts/summary").json() | {} == {"total": 1, "unread": 1, "pending_action": 1,
+        assert {k: v for k, v in world[who].get("/api/alerts/summary").json().items() if k != "expiry"} == {"total": 1, "unread": 1, "pending_action": 1,
                                                                     "approved": 0, "rejected": 0, "urgent_open": 0}
     assert unread(world["c"]) == 0
 
@@ -383,12 +383,18 @@ def test_stored_links_are_rechecked_when_listed(world, db):
     assert [n["link"] for n in world["c"].get("/api/notifications").json()] == [f"/returns/{rid}"]
 
 
-def test_recipient_without_a_page_gets_no_link_and_no_access(world, db):
-    """A rule may inform roles that cannot open alerts (e.g. the Accountant): they are told, but get no link."""
-    world["o"].post("/api/alert-rules", json={"name": "Tell accounts", "trigger_event": "return_request.created",
-                                              "recipient_roles": ["Accountant"], "priority": "low"})
+def test_return_alerts_go_only_to_people_who_can_approve(world, db):
+    """The return-approval alert reaches active Owners / Store Managers with the Alerts page, never the Accountant
+    or a Cashier: a rule cannot be set up to send it to them, and nobody else is notified."""
+    r = world["o"].post("/api/alert-rules", json={"name": "Tell accounts", "trigger_event": "return_request.created",
+                                                  "recipient_roles": ["Accountant"], "priority": "low"})
+    assert r.status_code == 422 and "Accountant cannot receive this alert" in r.json()["detail"]
+    r = world["o"].post("/api/alert-rules", json={"name": "Tell everyone", "trigger_event": "return_request.created",
+                                                  "recipient_roles": ["Owner", "Cashier"], "priority": "low"})
+    assert r.status_code == 422
     rid = submit(world).json()["id"]
-    notes = world["acc"].get("/api/notifications").json()
-    assert len(notes) == 1 and notes[0]["link"] is None
-    assert world["acc"].get(f"/api/alerts/{notes[0]['alert_id']}").status_code == 403
+    assert world["acc"].get("/api/notifications").json() == []
     assert world["acc"].get(f"/api/returns/{rid}").status_code == 404
+    owner_note = world["o"].get("/api/notifications").json()[0]
+    assert (owner_note["module"], owner_note["reference"], owner_note["status_label"]) == ("Returns", f"RR-{rid:06d}", "Pending Approval")
+    assert owner_note["link"] == f"/alerts/{owner_note['alert_id']}" and "Status: Pending Approval" in owner_note["body"]

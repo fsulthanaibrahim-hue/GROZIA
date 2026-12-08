@@ -1,5 +1,5 @@
 """Products: list (search, category, expiry), create with opening stock, edit, remove from sale and restore."""
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
@@ -8,7 +8,7 @@ from app.api.dependencies import forbid_roles, require_page
 from app.db.session import get_db
 from app.schemas import ProductCreate
 from app.schemas.inventory import StockEntryIn
-from app.services import batches, codes, finance, locations
+from app.services import batches, codes, damage, finance, locations
 from app.services.audit import write_audit
 from app.services.products import (
     OPTIONAL_ON_EDIT,
@@ -97,6 +97,13 @@ def list_products(
 
 @router.post("/api/products")
 def create_product(product: ProductCreate, db: Session = Depends(get_db), user: dict = Depends(require_page("products")), _ro: dict = Depends(forbid_roles(["Cashier"]))):
+    # The opening stock is a delivery like any other: its batch keeps what the shop paid (the delivery's cost, else the
+    # purchase cost entered for the product on the same form). Without one the stock could never be valued.
+    opening_cost = None
+    if product.opening_stock is not None:
+        opening_cost = product.opening_stock.unit_cost if product.opening_stock.unit_cost is not None else product.cost_price
+        if opening_cost is None:
+            raise HTTPException(status_code=422, detail="Enter the purchase cost per unit for the opening stock")
     if product.barcode:
         codes.ensure_free(db, product.barcode)
     p = models.Product(name=product.name, category=product.category, price=product.price,
@@ -118,8 +125,8 @@ def create_product(product: ProductCreate, db: Session = Depends(get_db), user: 
         o = product.opening_stock
         apply_entry(db, p, StockEntryIn(kind="count", quantity=0, reason="New product"), user["sub"])
         _after, batch = apply_entry(db, p, StockEntryIn(kind="received", quantity=o.quantity, batch_number=o.batch_number,
-                                                        manufactured_on=o.manufactured_on, expires_on=o.expires_on,
-                                                        reason="Opening stock of a new product"), user["sub"])
+                                                        manufactured_on=o.manufactured_on, expires_on=o.expires_on, location=o.location,
+                                                        unit_cost=opening_cost, reason="Opening stock of a new product"), user["sub"])
     db.commit()
     db.refresh(p)
     return {"id": p.id, "product_ref": codes.product_ref(p.id), "message": "Product created", "stock_quantity": p.stock_quantity,
@@ -137,8 +144,15 @@ def update_product(product_id: int, body: ProductCreate, db: Session = Depends(g
     changes = [f"{field}: {getattr(p, field)!s} -> {getattr(body, field)!s}"
                for field in fields
                if str(getattr(p, field)) != str(getattr(body, field))]
+    old_cost = p.cost_price
     for field in fields:
         setattr(p, field, getattr(body, field))
+    if "cost_price" in fields and p.cost_price != old_cost:
+        db.flush()
+        # pending damage reports of units in no batch are valued at the product's purchase cost: they now see the new one
+        refreshed = damage.refresh_pending_costs(db, product_id=p.id)
+        if refreshed:
+            changes.append("pending damage " + ", ".join(f"DMG-{d:05d}" for d in refreshed) + " now valued at this purchase cost")
     if (body.barcode or None) != (p.barcode or None) or body.generate_barcode:
         changes.append(f"barcode: {p.barcode} -> {body.barcode or ('generated' if body.generate_barcode else None)}")
         codes.set_primary_barcode(db, p, body.barcode, user["sub"], user.get("uid"), generate_code=body.generate_barcode and not body.barcode)
@@ -151,8 +165,21 @@ def update_product(product_id: int, body: ProductCreate, db: Session = Depends(g
 @router.delete("/api/products/{product_id}")
 def deactivate_product(product_id: int, db: Session = Depends(get_db),
                        user: dict = Depends(require_page("products")), _ro: dict = Depends(forbid_roles(["Cashier"]))):
-    """Soft delete: the product disappears from listings and billing; past bills keep it."""
+    """Soft delete (archive): the product disappears from listings and billing; past bills, invoices, batches and
+    the stock ledger keep it. Refused while units are still on hand in the Store or the Godown: those are written off
+    (Damage & Loss) or counted to zero first, so archiving never hides stock."""
     p = get_product_or_404(db, product_id)
+    if p.is_active:
+        store, godown = p.stock_quantity or 0, locations.quantity(db, p, locations.GODOWN) or 0
+        open_moves = (db.query(models.StockTransferItem.id).join(models.StockTransfer)
+                      .filter(models.StockTransferItem.product_id == p.id,
+                              models.StockTransfer.status.in_(("pending_approval", "approved", "in_transit"))).first())
+        if store > 0 or godown > 0:
+            where = " and ".join(x for x in (f"{store} in the Store" if store > 0 else "", f"{godown} in the Godown" if godown > 0 else "") if x)
+            raise HTTPException(status_code=409, detail=f"{p.name} still has {where}. Write the units off in Damage & Loss "
+                                                        "(or count them to 0) before archiving it.")
+        if open_moves:
+            raise HTTPException(status_code=409, detail=f"{p.name} is on an open stock transfer: finish or cancel it before archiving.")
     if p.is_active:
         p.is_active = False
         write_audit(db, user["sub"], "DEACTIVATE_PRODUCT", f"#{p.id} {p.name}")

@@ -91,7 +91,7 @@ def test_shift_figures_expected_cash_and_clock_out(shop, login, db):
     r = c.post(f"/api/shifts/{sid}/close", json={"closing_cash": 640, "note": "Gave Rs.10 extra change"})
     assert r.status_code == 200, r.text
     summary = r.json()["summary"]
-    assert summary == {"bills": 3, "cash_sales": 150.0, "upi_sales": 70.0, "card_sales": 500.0, "cash_refunds": 0.0,
+    assert summary == {"bills": 3, "cash_sales": 150.0, "upi_sales": 70.0, "card_sales": 500.0, "cash_refunds": 0.0, "cash_receipts": 0.0,
                        "expected_cash": 650.0, "cash_difference": -10.0, "result": "short"}
     row = db.get(models.CashierShift, sid)
     assert row.status == "closed" and row.closing_cash == Decimal("640.00") and row.cash_difference == Decimal("-10.00")
@@ -325,7 +325,7 @@ def test_bill_cancellation_limits(shop, login, db):
 def test_manager_cancels_a_cashier_bill_and_stock_returns_to_its_batch(shop, login, db):
     owner, c, m = shop["owner"], login("cashier"), login("manager")
     r = owner.post(f"/api/inventory/products/{shop['milk']}/stock",
-                   json={"kind": "received", "quantity": 10, "batch_number": "B-1", "expires_on": (finance.today_ist() + finance.timedelta(days=30)).isoformat()})
+                   json={"kind": "received", "unit_cost": 10, "quantity": 10, "batch_number": "B-1", "expires_on": (finance.today_ist() + finance.timedelta(days=30)).isoformat()})
     assert r.status_code == 200, r.text
     b = checkout(c, [line(shop["milk"], 25)], amount_tendered=1500).json()["bill"]
     batch = db.query(models.StockBatch).filter_by(batch_number="B-1").one()
@@ -424,7 +424,7 @@ def test_cashier_inventory_is_read_only_and_hides_purchase_cost(shop, login, db)
     pid = shop["milk"]
     for method, url, body in (
         ("post", f"/api/inventory/products/{pid}/stock", {"kind": "count", "quantity": 5}),
-        ("post", f"/api/inventory/products/{pid}/stock", {"kind": "received", "quantity": 5}),
+        ("post", f"/api/inventory/products/{pid}/stock", {"kind": "received", "unit_cost": 10, "quantity": 5}),
         ("post", f"/api/inventory/products/{pid}/stock", {"kind": "adjustment", "quantity": -1, "reason": "Broken"}),
         ("post", "/api/products", {"name": "X", "category": "Dairy", "price": 1}),
         ("put", f"/api/products/{pid}", {"name": "Milk", "category": "Dairy", "price": 1, "reorder_level": 1}),
@@ -481,14 +481,16 @@ def test_manager_message_and_low_stock_notifications(shop, login, db):
     assert r.status_code == 201 and r.json()["sent"] == 1
     msgs = c.get("/api/notifications").json()
     assert msgs[0]["kind"] == "message" and msgs[0]["priority"] == "high" and "manager@test.local" in msgs[0]["body"]
-    # Rice: 3 counted, reorder level 2. Selling 1 crosses the level: one notification each, not again on the next sale
+    # Rice: 3 counted, reorder level 2. Selling 1 crosses the level: one notification each for the Owner and the
+    # Manager (who reorder stock), not again on the next sale; the cashier who sold it is not told
     checkout(c, [line(shop["rice"])], amount_tendered=500)
     checkout(c, [line(shop["rice"])], amount_tendered=500)
     cid = db.query(models.User.id).filter_by(email="cashier@test.local").scalar()
-    oid = db.query(models.User.id).filter_by(email="owner@test.local").scalar()
-    for uid in (cid, oid):
+    for email in ("owner@test.local", "manager@test.local"):
+        uid = db.query(models.User.id).filter_by(email=email).scalar()
         assert db.query(models.Notification).filter_by(user_id=uid, kind="low_stock").count() == 1
-    assert c.get("/api/notifications/unread-count").json()["count"] == 2
+    assert db.query(models.Notification).filter_by(user_id=cid, kind="low_stock").count() == 0
+    assert c.get("/api/notifications/unread-count").json()["count"] == 1           # the manager's message only
 
 
 # ------------------------------------------------------------------ dashboard and AI

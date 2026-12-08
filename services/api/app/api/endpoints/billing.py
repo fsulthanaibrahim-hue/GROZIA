@@ -15,8 +15,8 @@ from app import models
 from app.api.dependencies import require_any_page, require_page
 from app.core.config import shop_profile
 from app.db.session import get_db
-from app.schemas import CheckoutIn, HeldBillIn, OptionalReasonIn, PrintBillIn, ReasonIn
-from app.services import codes, finance, postings, settings, stock
+from app.schemas import CheckoutIn, HeldBillIn, QuoteIn, OptionalReasonIn, PrintBillIn, ReasonIn
+from app.services import codes, customer_accounts, finance, locations, postings, settings, stock
 from app.services.billing import (
     allocate_bill_discount,
     bill_number,
@@ -29,6 +29,7 @@ from app.services.billing import (
     included_gst,
     money,
     plan_payments,
+    price_lines,
     replayed_checkout,
     require_bill_printer,
     require_mobile,
@@ -36,6 +37,7 @@ from app.services.billing import (
     serialize_customer,
     with_returns,
 )
+from app.services.customers import search_filter
 from app.services.notifications import notify, staff_with
 from app.services.returns import is_approver
 from app.services.shifts import open_shift, require_shift
@@ -50,7 +52,7 @@ def pos_product(x: models.Product) -> dict:
             "gst_rate": float(x.gst_rate) if x.gst_rate is not None else None,
             "barcode": x.barcode, "stock": x.stock_quantity,  # stock None = never counted (not limited)
             "reorder_level": x.reorder_level, "stock_status": stock.stock_status(x),
-            "image_url": x.image_url, "unit": x.unit}
+            "image_url": x.image_url, "unit": x.unit, "product_ref": f"GRZ-PROD-{x.id:05d}"}
 
 
 # --- POS: what this till may do (discount limit, shift) ---
@@ -114,19 +116,64 @@ def billing_products(
                  func.lower(models.Product.barcode) == term.lower()]  # the primary barcode (also set on products saved directly)
         if term.isdigit() and len(term) <= 9:
             conds.append(models.Product.id == int(term))  # product code typed
+        ref = re.fullmatch(r"(?i)grz-?prod-?0*(\d{1,9})", term)
+        if ref:
+            conds.append(models.Product.id == int(ref.group(1)))  # the product code shown in Inventory (GRZ-PROD-00012)
         query = query.filter(or_(*conds))
     if category:
         query = query.filter(models.Product.category == category)
     query = query.order_by(models.Product.name, models.Product.id)
-    out = pos_product
+    def out(xs: list[models.Product]) -> list[dict]:
+        g = locations.godown_quantities(db, [x.id for x in xs])
+        # only whether the Godown has more (the till cannot sell it: a transfer to the Store is requested instead)
+        return [{**pos_product(x), "godown_available": g.get(x.id, 0) > 0} for x in xs]
     if p is None:
-        return [out(x) for x in query.limit(limit).all()]
+        return out(query.limit(limit).all())
     rows, total, p = paginate(query, p)
     # Category chips count everything on sale, independent of the search and the selected chip.
     cats = (on_sale.with_entities(models.Product.category, func.count(models.Product.id))
             .group_by(models.Product.category).order_by(models.Product.category).all())
-    return envelope([out(x) for x in rows], total, p, categories=[{"name": c, "count": n} for c, n in cats],
+    return envelope(out(rows), total, p, categories=[{"name": c, "count": n} for c, n in cats],
                     on_sale=sum(n for _, n in cats))
+
+
+# --- POS: the live price of the cart (nothing is saved) ---
+@router.post("/api/billing/quote")
+def quote(body: QuoteIn, db: Session = Depends(get_db), user: dict = Depends(require_page("billing"))):
+    """Price the cart exactly as checkout will (services.billing.price_lines, database prices and GST rates), so the
+    till shows the server's subtotal, discounts, GST and total. Problems are reported, not raised, so the cashier sees
+    every one while building the bill; checkout checks them all again."""
+    ids = {i.product_id for i in body.items}
+    products = {p.id: p for p in db.query(models.Product).filter(models.Product.id.in_(ids)).all()}
+    problems = [f"Unknown product #{i}" for i in sorted(ids - products.keys())]
+    problems += [f"{p.name} is no longer on sale" for p in products.values() if not p.is_active]
+    items = [i for i in body.items if i.product_id in products]
+    try:
+        check_stock(db, items)
+    except HTTPException as e:
+        problems.append(str(e.detail))
+    finally:
+        db.rollback()   # release the row locks check_stock takes: nothing is sold here
+    try:
+        priced = price_lines(products, items, body.bill_discount)
+    except HTTPException as e:
+        return {"ok": False, "problems": problems + [str(e.detail)], "lines": [], "totals": None}
+    total_tax = sum((t for t in priced["taxes"] if t is not None), Decimal("0"))
+    discount = priced["line_discounts"] + priced["bill_discount"]
+    allowed = discount_needs_approval(user.get("role"), priced["subtotal"], discount)
+    out_lines = []
+    for item, (p, unit, qty, disc, line_total, rate), share, tax in zip(items, priced["lines"], priced["shares"], priced["taxes"]):
+        out_lines.append({"product_id": p.id, "batch_id": item.batch_id, "name": p.name, "unit_price": float(unit), "quantity": qty,
+                          "gross": float(money(unit * qty)), "discount": float(disc), "line_total": float(line_total),
+                          "bill_discount_share": float(share), "gst_rate": float(rate) if rate is not None else None,
+                          "gst_amount": float(tax) if tax is not None else None})
+    return {"ok": not problems, "problems": problems, "lines": out_lines,
+            "totals": {"subtotal": float(priced["subtotal"]), "line_discounts": float(priced["line_discounts"]),
+                       "bill_discount": float(priced["bill_discount"]), "discount_total": float(discount),
+                       "total_tax": float(total_tax), "taxable_value": float(priced["total"] - total_tax),
+                       "grand_total": float(priced["total"]), "items": sum(i.quantity for i in items)},
+            "gst_missing": sorted({p.name for p, *_ in priced["lines"] if p.gst_rate is None}),
+            "discount_approval_needed": allowed is not None, "discount_allowed": float(allowed) if allowed is not None else None}
 
 
 # --- POS: look up a customer by phone while billing ---
@@ -187,28 +234,22 @@ def checkout(
         raise HTTPException(status_code=409, detail=f"No longer on sale: {', '.join(inactive)}")
     check_stock(db, body.items)
 
-    lines = []
     batch_ids = [i.batch_id for i in body.items]  # in line order, used when the bill lines are written
-    subtotal = Decimal("0")
-    line_discounts = Decimal("0")
-    for item in body.items:
-        p = products[item.product_id]
-        unit = money(p.price)
-        gross = money(unit * item.quantity)
-        disc = money(item.discount)
-        if disc > gross:
-            raise HTTPException(status_code=422, detail=f"Discount on {p.name} is more than its price")
-        subtotal += gross
-        line_discounts += disc
-        lines.append((p, unit, item.quantity, disc, gross - disc, p.gst_rate))
-
-    bill_discount = money(body.bill_discount)
-    if bill_discount > subtotal - line_discounts:
-        raise HTTPException(status_code=422, detail="Bill discount is more than the bill amount")
-    total = subtotal - line_discounts - bill_discount
+    priced = price_lines(products, body.items, body.bill_discount)   # the same calculation as the till's live quote
+    lines, subtotal, line_discounts = priced["lines"], priced["subtotal"], priced["line_discounts"]
+    bill_discount, total = priced["bill_discount"], priced["total"]
 
     # Payment details. The calculations above are unchanged; this only validates what was collected.
-    payment_method, payment_rows = plan_payments(body, total)
+    # Sale on account: the whole bill (payment_method "credit") or part of it (credit_amount); the rest is paid now.
+    credit = total if body.payment_method == "credit" and not body.payments else money(body.credit_amount)
+    if credit > total:
+        raise HTTPException(status_code=422, detail=f"The amount on account (Rs. {credit}) is more than the bill total (Rs. {total})")
+    if credit > 0 and total - credit == 0:
+        if body.payments:
+            raise HTTPException(status_code=422, detail="The whole bill is on account: remove the payment parts")
+        payment_method, payment_rows = "credit", []
+    else:
+        payment_method, payment_rows = plan_payments(body, total - credit)
     enabled = settings.payment_methods(db)  # Settings > Payments
     off = [r["method"] for r in payment_rows if not enabled[r["method"]]] + (["split"] if payment_method == "split" and not enabled["split"] else [])
     if off:
@@ -227,8 +268,16 @@ def checkout(
         approver = check_discount_approval(db, body.discount_approval, user["sub"])
 
     # GST included in each line after its share of the bill discount (prices are GST-inclusive).
-    shares = allocate_bill_discount([line[4] for line in lines], bill_discount)
+    shares = priced["shares"]
 
+    # A customer picked at the till (search / Add customer) is linked by id: the bill can only go to that record, and
+    # only while it still has the mobile number shown on screen (an edit elsewhere in the meantime is caught here).
+    if body.customer_id is not None:
+        picked = db.query(models.Customer).filter(models.Customer.id == body.customer_id).with_for_update().first()
+        if picked is None:
+            raise HTTPException(status_code=409, detail="The selected customer no longer exists. Select the customer again.")
+        if picked.phone != phone:
+            raise HTTPException(status_code=409, detail="The selected customer's mobile number has changed. Select the customer again.")
     # Find-or-create the customer atomically: the unique index on phone makes
     # concurrent first-time checkouts for the same number resolve to one row.
     inserted = db.execute(
@@ -244,6 +293,7 @@ def checkout(
         customer.name = name
     if is_new:
         db.add(models.AuditLog(user_email=user["sub"], action="CREATE_CUSTOMER", details=f"{name} ({phone})"))
+    due_date = customer_accounts.check_credit_sale(db, customer, credit, body.due_date) if credit > 0 else None
 
     bill = models.Bill(
         customer_id=customer.id,
@@ -259,6 +309,8 @@ def checkout(
         client_txn_id=body.client_txn_id,
         shift_id=shift.id if shift else None,
         discount_approved_by=approver.id if approver else None,
+        credit_amount=credit,
+        due_date=due_date,
     )
     for row in payment_rows:
         bill.payments.append(models.BillPayment(**row))
@@ -267,7 +319,7 @@ def checkout(
             product_id=p.id, product_name=p.name, unit_price=unit, batch_id=batch_ids.pop(0),
             quantity=qty, discount=disc, line_total=line_total,
             gst_rate=rate, tax_amount=included_gst(line_total - share, rate),
-            unit_cost=p.cost_price,  # purchase cost at the time of sale, for cost of goods sold
+            unit_cost=p.cost_price,  # replaced by the cost of the batches the sale takes (costing.assign_sale_costs)
         ))
     db.add(bill)
     try:
@@ -282,7 +334,8 @@ def checkout(
             raise
         return replayed_checkout(db, existing)
     db.add(models.AuditLog(user_email=user["sub"], action="CREATE_BILL",
-                           details=f"{bill_number(bill.id)} for {phone}: ₹{total} ({payment_method})"))
+                           details=f"{bill_number(bill.id)} for {phone}: ₹{total} ({payment_method})"
+                                   + (f", ₹{credit} on account due {due_date}" if credit > 0 else "")))
     if approver:
         db.add(models.AuditLog(user_email=approver.email, action="DISCOUNT_APPROVED",
                                details=f"{bill_number(bill.id)} by {user['sub']}: discount ₹{line_discounts + bill_discount} "
@@ -296,7 +349,7 @@ def checkout(
     postings.bill_sale(db, bill, uid)  # the sale, its GST and cost of goods sold in the ledger (same transaction)
     for prod in stock.low_stock_crossings(db, bill):  # once per product that just reached its reorder level
         left = prod.stock_quantity
-        notify(db, set(staff_with(db, ("Owner", "Store Manager"), "products")) | ({uid} if uid else set()), kind="low_stock",
+        notify(db, staff_with(db, ("Owner", "Store Manager"), "products"), kind="low_stock",  # those who reorder stock
                title=f"Low stock: {prod.name}", body=f"{'Out of stock' if left <= 0 else f'{left} left'} "
                                                      f"(reorder level {prod.reorder_level}) after {bill_number(bill.id)}",
                link="/products", priority="high" if left <= 0 else "normal")
@@ -421,12 +474,43 @@ def bill_pdf(
 
 
 # --- Shop details for the receipt header ---
+# --- POS: find a customer by name, mobile number or email (the same records and search as the Customers page) ---
+@router.get("/api/billing/customers/search")
+def search_customers(
+    q: str = Query(default="", max_length=100),
+    limit: int = Query(default=10, ge=1, le=25),
+    db: Session = Depends(get_db),
+    user: dict = Depends(require_page("billing")),
+):
+    """At most `limit` matches for a term of 2+ characters (a till search, not a way to list every customer).
+    Only customers with a mobile number: a bill is always linked to one."""
+    term = q.strip()
+    if len(term) < 2:
+        return {"items": [], "term": term}
+    cond = search_filter(term)
+    last_visit = (
+        db.query(models.Bill.customer_id, func.max(models.Bill.created_at).label("last"))
+        .group_by(models.Bill.customer_id)
+        .subquery()
+    )
+    customers = (
+        db.query(models.Customer)
+        .outerjoin(last_visit, last_visit.c.customer_id == models.Customer.id)
+        .filter(models.Customer.phone.isnot(None), cond)
+        .order_by(last_visit.c.last.desc().nullslast(), models.Customer.name, models.Customer.id)
+        .limit(limit)
+        .all()
+    )
+    stats = customer_stats(db, [c.id for c in customers])
+    return {"items": [serialize_customer(c, stats[c.id]) for c in customers], "term": term}
+
+
 @router.get("/api/shop-profile")
 def get_shop_profile(user: dict = Depends(require_any_page(["billing", "customers", "accounts"]))):
     return shop_profile()
 
 
-# --- Customer directory with purchase stats, searchable by phone or name ---
+# --- Customer directory with purchase stats, searchable by phone, name or email ---
 @router.get("/api/customers/directory")
 def customer_directory(
     search: str = "",
@@ -445,18 +529,9 @@ def customer_directory(
         .outerjoin(last_visit, last_visit.c.customer_id == models.Customer.id)
         .filter(models.Customer.phone.isnot(None))
     )
-    term = search.strip()
-    if term:
-        digits = re.sub(r"\D", "", term)
-        if digits and not re.search(r"[A-Za-z]", term):
-            # Strip a +91 / 0 prefix so "+91 98765..." matches the stored 10 digits.
-            if len(digits) > 10 and digits.startswith("91"):
-                digits = digits[2:]
-            elif len(digits) == 11 and digits.startswith("0"):
-                digits = digits[1:]
-            query = query.filter(models.Customer.phone.like(f"%{digits}%"))
-        else:
-            query = query.filter(models.Customer.name.ilike(f"%{term}%"))
+    cond = search_filter(search)  # name, email or mobile number (the same search as Billing)
+    if cond is not None:
+        query = query.filter(cond)
     query = query.order_by(last_visit.c.last.desc().nullslast(), models.Customer.id.desc())
     if p is None:
         customers, total = query.limit(limit).all(), None
@@ -609,6 +684,9 @@ def cancel_bill(bill_id: int, body: ReasonIn, db: Session = Depends(get_db), use
     R = models.ReturnRequest
     if db.query(R.id).filter(R.bill_id == bill.id, R.status != "cancelled").first():
         raise HTTPException(status_code=409, detail="This bill has a return request. Cancel or finish the return first.")
+    if bill.credit_amount and customer_accounts.bill_allocated(db, bill.id) > 0:
+        raise HTTPException(status_code=409, detail="The customer has already paid towards this bill on account. "
+                                                    "Void that receipt first, then cancel the bill.")
     bill.payment_status, bill.cancelled_at, bill.cancelled_by, bill.cancel_reason = "cancelled", models.utcnow(), uid, body.reason
     db.flush()
     stock.cancellation_movements(db, bill, uid)  # its units go back on the shelf

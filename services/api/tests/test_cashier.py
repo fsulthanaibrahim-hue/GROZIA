@@ -244,8 +244,13 @@ def test_concurrent_cancel_and_approve_never_both_win(app, world, db):
     db.expire_all()
     r = db.get(models.ReturnRequest, rid)
     item = db.get(models.BillItem, world["milk"]["bill_item_id"])
-    # whichever ran second either saw "approved" (cancel gives the unit back) or "cancelled" (approve refused)
-    assert r.status == "cancelled" and item.returned_quantity == 0 and 200 in codes
+    # Exactly one wins. Cancel first: the approval is refused and nothing is reserved. Approve first: a Cashier may only
+    # withdraw a request still waiting for a decision, so the cancel is refused (409) and the unit stays reserved.
+    cancel_code, approve_code = codes
+    if r.status == "cancelled":
+        assert (cancel_code, item.returned_quantity) == (200, 0) and approve_code == 409, codes
+    else:
+        assert (r.status, approve_code, cancel_code, item.returned_quantity) == ("approved", 200, 409, 1), (r.status, codes)
 
 
 def test_cancel_permissions(world, make_user, login):

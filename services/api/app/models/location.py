@@ -100,6 +100,8 @@ class StockTransferItem(Base):
     damaged_quantity = Column(Integer, nullable=True)
     missing_quantity = Column(Integer, nullable=True)
     note = Column(String(300), nullable=True)
+    # "Move this batch": dispatch takes the units from exactly this source batch (NULL = first-expiry-first-out)
+    source_batch_id = Column(Integer, ForeignKey("stock_batches.id", name="fk_stock_transfer_items_source_batch"), nullable=True)
 
 
 class StockTransferBatch(Base):

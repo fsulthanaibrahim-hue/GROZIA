@@ -19,6 +19,9 @@ SQLALCHEMY_DATABASE_URL = URL.create(
 engine = create_engine(
     SQLALCHEMY_DATABASE_URL,
     pool_pre_ping=True,
+    # Give up on a database that is not answering after 5 s (e.g. Docker Desktop still starting) instead of hanging the
+    # request: the caller gets the "Database is unavailable" 503 at once, and the next request tries again.
+    connect_args={"connect_timeout": 5},
     pool_size=5,
     max_overflow=10,
     echo=False,

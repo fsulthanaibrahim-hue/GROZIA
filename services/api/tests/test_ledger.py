@@ -177,7 +177,7 @@ def test_goods_received_at_cost_go_to_inventory(shop, db):
     owner = shop["owner"]
     pid = shop["rice"].id
     owner.post(f"/api/inventory/products/{pid}/stock", json={"kind": "count", "quantity": 0})
-    r = owner.post(f"/api/inventory/products/{pid}/stock", json={"kind": "received", "quantity": 10, "location": "godown",
+    r = owner.post(f"/api/inventory/products/{pid}/stock", json={"kind": "received", "unit_cost": 10, "quantity": 10, "location": "godown",
                                                                 "unit_cost": "455.50", "supplier_reference": "INV-77"})
     assert r.status_code == 200
     mv = db.query(models.StockMovement).filter_by(product_id=pid, movement_type="received").one()

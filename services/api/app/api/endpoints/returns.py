@@ -1,14 +1,15 @@
 """HTTP routes for returns; the logic they call lives in app.services.returns."""
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app import models
 from app.api.dependencies import get_current_user, require_page
 from app.db.session import get_db
-from app.schemas import CancelReturnIn, CompleteReturnIn, CustomerContactUpdate, RemarksIn, RequiredTextIn, ReturnBatchIn, ReturnRequestIn
-from app.services import postings, stock
+from app.schemas import (CancelReturnIn, CompleteReturnIn, CustomerContactUpdate, EmailRetryIn, RemarksIn, RequiredTextIn, ReturnBatchIn,
+                         ReturnRequestIn)
+from app.services import customer_accounts, postings, return_emails, stock
 from app.services.alerts import alert_recipients, raise_alert
 from app.services.billing import bill_number, money
 from app.services.customers import apply_changes, contact, describe_changes
@@ -88,7 +89,8 @@ def edit_bill_customer(bill_id: int, body: CustomerContactUpdate, db: Session = 
 # ---------------------------------------------------------------------------- cashier: submit
 
 @router.post("", status_code=201)
-def create_return(body: ReturnRequestIn, db: Session = Depends(get_db), user: dict = Depends(require_page("returns"))):
+def create_return(body: ReturnRequestIn, background: BackgroundTasks, db: Session = Depends(get_db),
+                  user: dict = Depends(require_page("returns"))):
     uid = current_user_id(db, user)
     R = models.ReturnRequest
     if body.client_request_id:
@@ -107,13 +109,16 @@ def create_return(body: ReturnRequestIn, db: Session = Depends(get_db), user: di
         if existing is None:
             raise
         return {**serialize(db, existing, user, uid), "replayed": True}
+    _save_customer_email(db, user, bill, [r], body.customer_email)
     _announce(db, user, uid, bill, r)
     db.commit()
+    background.add_task(return_emails.deliver_pending, [r.id])  # after the response: the return is already saved
     return {**serialize(db, r, user, uid), "replayed": False}
 
 
 @router.post("/batch", status_code=201)
-def create_returns(body: ReturnBatchIn, db: Session = Depends(get_db), user: dict = Depends(require_page("returns"))):
+def create_returns(body: ReturnBatchIn, background: BackgroundTasks, db: Session = Depends(get_db),
+                   user: dict = Depends(require_page("returns"))):
     """Several products of one bill in one go: one request (with its own RR number) per product, all saved together or
     none. Each line is checked against what is still returnable, exactly like a single request."""
     uid = current_user_id(db, user)
@@ -138,9 +143,11 @@ def create_returns(body: ReturnBatchIn, db: Session = Depends(get_db), user: dic
         if not existing:
             raise
         return {"requests": [serialize(db, r, user, uid) for r in existing], "replayed": True}
+    _save_customer_email(db, user, bill, created, body.customer_email)
     for r in created:
         _announce(db, user, uid, bill, r)
     db.commit()
+    background.add_task(return_emails.deliver_pending, [r.id for r in created])
     return {"requests": [serialize(db, r, user, uid) for r in created], "replayed": False}
 
 
@@ -148,7 +155,18 @@ def _returnable_bill(db: Session, bill_id: int) -> models.Bill:
     bill = db.get(models.Bill, bill_id)
     if bill is None or bill.payment_status != "paid":  # cancelled bills cannot be returned against
         raise HTTPException(status_code=422, detail="Bill not found. Check the bill number.")
+    _require_settled(db, bill)
     return bill
+
+
+UNPAID_ON_ACCOUNT = ("{n} still has ₹{owed} unpaid on the customer's account. Record the customer's payment for it first "
+                     "(Customers > the customer > Record payment): a refund gives back money that was paid.")
+
+
+def _require_settled(db: Session, bill: models.Bill) -> None:
+    owed = customer_accounts.bill_outstanding(db, bill)
+    if owed > 0:
+        raise HTTPException(status_code=409, detail=UNPAID_ON_ACCOUNT.format(n=bill_number(bill.id), owed=f"{owed:.2f}"))
 
 
 def _new_request(db, user, uid, bill, bill_item_id, quantity, reason, description, condition, refund_method, client_request_id):
@@ -176,12 +194,30 @@ def _new_request(db, user, uid, bill, bill_item_id, quantity, reason, descriptio
     return r
 
 
+def _save_customer_email(db, user, bill, requests, email: str | None) -> None:
+    """The email given on the return form: kept on each request (where its emails go) and on the bill's own customer
+    record (updated in place, never a new customer), so the next return is pre-filled. Changes are audited."""
+    if not email:
+        return
+    for r in requests:
+        r.customer_email = email
+    c = db.query(models.Customer).filter(models.Customer.id == bill.customer_id).with_for_update().one()
+    if c.email != email:
+        before = c.email
+        c.email = email
+        db.add(models.AuditLog(user_email=user["sub"], action="UPDATE_CUSTOMER",
+                               details=f"#{c.id} {c.name} (from return of {bill_number(bill.id)}): email {before or '(none)'} -> {email}"))
+
+
 def _announce(db, user, uid, bill, r):
     title = f"Return request {return_number(r.id)}: {r.quantity} × {r.product_name}"
-    message = f"{user['sub']} requests a refund of ₹{r.refund_amount} on bill {bill_number(bill.id)}. Reason: {REASON_LABEL[r.reason]}."
+    who = bill.customer.name if bill.customer else "the customer"
+    message = (f"{user['sub']} requests a refund of ₹{r.refund_amount} for {who} on bill {bill_number(bill.id)}. "
+               f"Reason: {REASON_LABEL[r.reason]}. Status: Pending Approval.")
     raise_alert(db, "return_request.created", {"refund_amount": r.refund_amount, "reason": r.reason}, title=title, message=message,
                 entity_type="return_request", entity_id=r.id, bill_id=bill.id, created_by=uid)
     log_action(db, r, user, uid, "submitted", None, r.description)
+    return_emails.queue(db, r, "submitted")  # saved with the request; sent once the request is committed
     db.add(models.AuditLog(user_email=user["sub"], action="CREATE_RETURN_REQUEST",
                            details=f"{return_number(r.id)} {r.quantity} x {r.product_name} on {bill_number(bill.id)}: Rs.{r.refund_amount}"))
 
@@ -243,13 +279,19 @@ def get_return(request_id: int, db: Session = Depends(get_db), user: dict = Depe
 
 
 @router.post("/{request_id}/approve")
-def approve(request_id: int, body: RemarksIn, db: Session = Depends(get_db), user: dict = Depends(require_approver)):
-    return _decide(db, user, request_id, "approved", body.remarks)
+def approve(request_id: int, body: RemarksIn, background: BackgroundTasks, db: Session = Depends(get_db),
+            user: dict = Depends(require_approver)):
+    out = _decide(db, user, request_id, "approved", body.remarks)   # raises (and emails nobody) unless it was approved now
+    background.add_task(return_emails.deliver_pending, [request_id])
+    return out
 
 
 @router.post("/{request_id}/reject")
-def reject(request_id: int, body: RequiredTextIn, db: Session = Depends(get_db), user: dict = Depends(require_approver)):
-    return _decide(db, user, request_id, "rejected", body.text)
+def reject(request_id: int, body: RequiredTextIn, background: BackgroundTasks, db: Session = Depends(get_db),
+           user: dict = Depends(require_approver)):
+    out = _decide(db, user, request_id, "rejected", body.text)
+    background.add_task(return_emails.deliver_pending, [request_id])
+    return out
 
 
 @router.post("/{request_id}/request-info")
@@ -280,7 +322,8 @@ def respond(request_id: int, body: RequiredTextIn, db: Session = Depends(get_db)
 
 
 @router.post("/{request_id}/complete")
-def complete(request_id: int, body: CompleteReturnIn, db: Session = Depends(get_db), user: dict = Depends(get_current_user)):
+def complete(request_id: int, body: CompleteReturnIn, background: BackgroundTasks, db: Session = Depends(get_db),
+             user: dict = Depends(get_current_user)):
     """Record that the refund was handed to the customer. Counts in the accounts on this date."""
     uid = current_user_id(db, user)
     r = locked_request(db, request_id)
@@ -289,12 +332,14 @@ def complete(request_id: int, body: CompleteReturnIn, db: Session = Depends(get_
     if r.status != "approved":
         raise HTTPException(status_code=409, detail="Only an approved return can be refunded" if r.status != "completed"
                             else "The refund for this return was already paid")
-    require_shift(db, user, uid)  # a cashier pays refunds out of the drawer of their open shift
+    shift = require_shift(db, user, uid)  # a cashier pays refunds out of the drawer of their open shift
+    _require_settled(db, db.get(models.Bill, r.bill_id))
     prev = r.status
     now = models.utcnow()
     r.status, r.updated_at = "completed", now
     r.refund_method, r.refund_reference = body.refund_method, body.refund_reference or None
     r.refunded_by, r.refunded_at = uid, now
+    r.refund_shift_id = shift.id if shift else None  # the drawer it came out of
     stock.return_movement(db, r, uid)  # resellable units are back on the shelf
     db.flush()
     postings.refund_paid(db, r, uid)   # the refund in the ledger (same transaction)
@@ -310,14 +355,40 @@ def complete(request_id: int, body: CompleteReturnIn, db: Session = Depends(get_
            alert_id=alert_id, return_request_id=r.id)
     db.add(models.AuditLog(user_email=user["sub"], action="RETURN_REFUNDED",
                            details=f"{return_number(r.id)}: Rs.{r.refund_amount} by {body.refund_method}"))
+    return_emails.queue(db, r, "refund_completed")  # only here: the refund is recorded as paid in this transaction
     db.commit()
+    background.add_task(return_emails.deliver_pending, [r.id])
+    return serialize(db, r, user, uid)
+
+
+# ---------------------------------------------------------------------------- customer emails
+
+@router.post("/{request_id}/emails/{email_id}/retry")
+def retry_email(request_id: int, email_id: int, body: EmailRetryIn, db: Session = Depends(get_db),
+                user: dict = Depends(get_current_user)):
+    """Send a failed (or unsent, no-address) customer email again, now. With an address, it is saved first, on this
+    return and on the customer's record. An email that was sent is never sent twice."""
+    uid = current_user_id(db, user)
+    r = db.get(models.ReturnRequest, request_id)
+    if r is None or (r.requested_by != uid and not is_approver(db, user, uid)):
+        raise HTTPException(status_code=404, detail="Return request not found")
+    if not can_edit_return_customer(db, user, uid):
+        raise HTTPException(status_code=403, detail="Only staff who handle returns can resend customer emails")
+    if body.email:
+        _save_customer_email(db, user, r.bill, [r], body.email)
+        db.flush()
+    db.add(models.AuditLog(user_email=user["sub"], action="RETURN_EMAIL_RETRY",
+                           details=f"{return_number(r.id)}: email #{email_id}" + (f" to {body.email}" if body.email else "")))
+    return_emails.retry(db, r, email_id, body.email)  # commits, then sends and records the outcome
+    db.refresh(r)
     return serialize(db, r, user, uid)
 
 
 # ---------------------------------------------------------------------------- cancel (customer changed their mind)
 
 @router.post("/{request_id}/cancel")
-def cancel(request_id: int, body: CancelReturnIn, db: Session = Depends(get_db), user: dict = Depends(get_current_user)):
+def cancel(request_id: int, body: CancelReturnIn, background: BackgroundTasks, db: Session = Depends(get_db),
+           user: dict = Depends(get_current_user)):
     """Cancel a return whose refund has not been paid. The bill and the request's history are kept; no refund is
     recorded and stock does not change. A completed (refunded) return cannot be cancelled."""
     uid = current_user_id(db, user)
@@ -350,5 +421,7 @@ def cancel(request_id: int, body: CancelReturnIn, db: Session = Depends(get_db),
            body=f"By {user['sub']}: {body.reason}"[:500], alert_id=alert.id if alert else None, return_request_id=r.id)
     db.add(models.AuditLog(user_email=user["sub"], action="RETURN_CANCELLED",
                            details=f"{return_number(r.id)}: {prev} -> cancelled. {body.reason}"[:1000]))
+    return_emails.queue(db, r, "cancelled")  # the customer is told; sent after the cancellation is committed
     db.commit()
+    background.add_task(return_emails.deliver_pending, [r.id])
     return serialize(db, r, user, uid)

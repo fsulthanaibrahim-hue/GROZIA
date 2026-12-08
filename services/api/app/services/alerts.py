@@ -15,7 +15,7 @@ from app import models
 from app.api.dependencies import require_page
 from app.schemas import AlertRuleIn
 from app.services.billing import bill_number
-from app.services.notifications import notify
+from app.services.notifications import notify, staff_with
 
 ALERTS_PAGE = require_page("alerts")
 
@@ -32,6 +32,8 @@ TRIGGERS: dict[str, dict] = {
     "return_request.created": {
         "label": "Cashier submits a product return request",
         "alert_type": "return_request",
+        # who may be told: the roles that approve returns (an Accountant or Cashier cannot act on the request)
+        "roles": ["Owner", "Store Manager"],
         "conditions": {
             "min_refund_amount": {"label": "Only when the refund is at least (₹)", "type": "amount"},
             "reasons": {"label": "Only for these return reasons", "type": "reasons", "options": list(models.RETURN_REASONS)},
@@ -84,7 +86,10 @@ def raise_alert(db: Session, event: str, ctx: dict, *, title: str, message: str,
         return None
     top = max(matched, key=lambda r: PRIORITY_RANK[r.priority])
     roles = sorted({role for r in matched for role in r.recipient_roles})
-    recipients = [uid for (uid,) in db.query(models.User.id).filter(models.User.role.in_(roles), models.User.id != created_by).all()]
+    # Only people who can act on it: active, with the role, and with the Alerts page (where returns are approved).
+    allowed = TRIGGERS[event].get("roles")
+    roles = [r for r in roles if allowed is None or r in allowed]
+    recipients = [uid for uid in staff_with(db, roles, "alerts") if uid != created_by]
     alert = models.Alert(rule_id=top.id, alert_type=TRIGGERS[event]["alert_type"], title=title, message=message,
                          priority=top.priority, status="pending_action", entity_type=entity_type, entity_id=entity_id,
                          bill_id=bill_id, created_by=created_by)
@@ -111,6 +116,10 @@ def serialize_alert(a: models.Alert, read_at, cashier: str | None, request_statu
         "read": read_at is not None, "entity_type": a.entity_type, "entity_id": a.entity_id,
         "bill_id": a.bill_id, "bill_number": bill_number(a.bill_id) if a.bill_id else None,
         "cashier": cashier, "request_status": request_status,
+        # expiry alerts (raised by the scheduled scan): the batch, its location and figures
+        "alert_level": a.alert_level, "location": ("Store" if a.location_id == models.STORE_ID else "Godown") if a.location_id else None,
+        "details": a.details, "link": (f"/products/{a.details['product_id']}?batch={a.details['batch_id']}"
+                                       if a.alert_type == "expiry" and a.details else None),
     }
 
 
@@ -138,4 +147,9 @@ def _apply_rule(r: models.AlertRule, body: AlertRuleIn) -> None:
     r.name, r.description, r.trigger_event = body.name, body.description or None, body.trigger_event
     r.alert_type = TRIGGERS[body.trigger_event]["alert_type"]
     r.conditions = validate_conditions(body.trigger_event, body.conditions)
+    allowed = TRIGGERS[body.trigger_event].get("roles")
+    extra = sorted(set(body.recipient_roles) - set(allowed or body.recipient_roles))
+    if extra:
+        raise HTTPException(status_code=422, detail=f"{', '.join(extra)} cannot receive this alert: only {' and '.join(allowed)} "
+                                                    "users can act on it.")
     r.priority, r.recipient_roles, r.is_active = body.priority, sorted(set(body.recipient_roles)), body.is_active

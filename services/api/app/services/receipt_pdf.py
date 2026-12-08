@@ -21,7 +21,7 @@ from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, Tabl
 
 from app.core.config import IST
 
-PAYMENT_LABEL = {"cash": "Cash", "card": "Card", "upi": "UPI", "split": "Split"}
+PAYMENT_LABEL = {"cash": "Cash", "card": "Card", "upi": "UPI", "split": "Split", "credit": "On account"}
 
 
 BRAND = colors.HexColor("#17261F")
@@ -44,7 +44,12 @@ def rate_label(rate: float) -> str:
 
 
 def payment_lines(bill: dict) -> list[tuple[str, str]]:
-    rows = [("Payment", f"{PAYMENT_LABEL.get(bill['payment_method'], bill['payment_method'])} - {bill['payment_status'].upper()}")]
+    credit = bill.get("credit_amount") or 0
+    status = bill["payment_status"].upper() if not credit else ("ON ACCOUNT" if bill.get("balance_due") else "PAID")
+    rows = [("Payment", f"{PAYMENT_LABEL.get(bill['payment_method'], bill['payment_method'])} - {status}")]
+    if credit:  # sold on credit: what went on the customer's account and when it is due
+        rows.append(("On account", amount(credit)))
+        rows.append(("Due date", datetime.fromisoformat(bill["due_date"]).strftime("%d %b %Y")))
     if bill["payment_method"] == "split":  # each part of a split payment, as recorded at the till
         for part in bill.get("payments") or []:
             label = PAYMENT_LABEL.get(part["method"], part["method"])
@@ -176,6 +181,8 @@ def _thermal(bill: dict, shop: dict, width_mm: float, duplicate: bool) -> bytes:
         t.left_right("Customer", bill["customer"]["name"][:28])
         if bill["customer"].get("phone"):
             t.left_right("Phone", bill["customer"]["phone"])
+        if bill["customer"].get("address_line"):
+            t.wrap(bill["customer"]["address_line"])
     t.left_right("Cashier", bill["cashier"].split("@")[0])
     t.rule()
     t.left_right("Item / Qty x Rate", "Amount", bold=True)
@@ -250,8 +257,12 @@ def _a4(bill: dict, shop: dict, duplicate: bool) -> bytes:
     header.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 0)]))
 
     cust = bill.get("customer") or {}
-    bill_to = Table([[p("Bill to", small)], [p(cust.get("name", "-"), base)], [p(f"Phone: {cust.get('phone') or '-'}", base)]],
-                    colWidths=[180 * mm])
+    to_rows = [[p("Bill to", small)], [p(cust.get("name", "-"), base)], [p(f"Phone: {cust.get('phone') or '-'}", base)]]
+    if cust.get("email"):
+        to_rows.append([p(f"Email: {cust['email']}", base)])
+    if cust.get("address_line"):
+        to_rows.append([p(f"Address: {cust['address_line']}", base)])
+    bill_to = Table(to_rows, colWidths=[180 * mm])
     bill_to.setStyle(TableStyle([("BOX", (0, 0), (-1, -1), 0.5, colors.HexColor("#d1d5db")),
                                  ("LEFTPADDING", (0, 0), (-1, -1), 6), ("TOPPADDING", (0, 0), (-1, -1), 2)]))
 

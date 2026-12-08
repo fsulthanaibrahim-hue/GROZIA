@@ -25,7 +25,7 @@ from sqlalchemy.orm import Session
 
 from app import models
 from app.db.session import get_db
-from app.services import finance, ledger, postings
+from app.services import costing, finance, ledger, postings
 from app.services.accounts import ACCOUNTS
 from app.services.audit import record
 from app.utils.pagination import PageParams, envelope, page_params, paginate
@@ -238,7 +238,7 @@ def completeness(db: Session) -> dict:
                "expenses": db.query(X.id).filter(~X.id.in_(posted("expense"))).count(),
                "cash_movements": db.query(C.id).filter(~C.id.in_(posted("cash_movement"))).count()}
     I = models.BillItem
-    no_cost = db.query(I.id).join(B, B.id == I.bill_id).filter(B.payment_status == "paid", I.unit_cost.is_(None)).count()
+    no_cost = db.query(I.id).join(B, B.id == I.bill_id).filter(B.payment_status == "paid", costing.LINE_COST.is_(None)).count()
     return {"unposted": missing, "complete": not any(missing.values()), "bill_lines_without_cost": no_cost}
 
 
@@ -268,6 +268,15 @@ def set_period(period: str, action: Literal["close", "reopen"], db: Session = De
     record(db, user["sub"], f"PERIOD_{action.upper()}", details=row.period, entity_type="accounting_period", entity_id=row.period)
     db.commit()
     return {"period": row.period, "status": row.status}
+
+
+@router.get("/reconciliation")
+def reconciliation(db: Session = Depends(get_db), user: dict = Depends(ACCOUNTS)):
+    """Books vs records: each ledger balance next to the same figure from the business records, with what explains any
+    difference (app.services.reconciliation). Read only."""
+    from app.services import reconciliation as rec
+    ledger.ensure_chart(db)
+    return rec.run(db)
 
 
 @router.get("/history")

@@ -17,7 +17,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app import models
-from app.services import finance
+from app.services import costing, finance
 from app.services.billing import allocate_bill_discount
 from app.services.finance import ZERO, money
 
@@ -195,7 +195,7 @@ def product_lines(db: Session, start: date, end: date) -> dict[str, ProductLine]
     subtracted, purchase cost from the time of sale. Products deleted from the catalogue keep their sold name."""
     lo, hi = finance.bounds(start, end)
     B, I, P = models.Bill, models.BillItem, models.Product
-    rows = (db.query(I.bill_id, B.bill_discount, I.product_id, I.product_name, I.quantity, I.line_total, I.tax_amount, I.unit_cost)
+    rows = (db.query(I.bill_id, B.bill_discount, I.product_id, I.product_name, I.quantity, I.line_total, I.tax_amount, costing.LINE_COST.label("cost"))
             .join(B, I.bill_id == B.id).filter(B.created_at >= lo, B.created_at < hi, finance.PAID)
             .order_by(I.bill_id, I.id).all())
     by_bill: dict[int, list] = defaultdict(list)
@@ -217,23 +217,23 @@ def product_lines(db: Session, start: date, end: date) -> dict[str, ProductLine]
             pl.units += i.quantity
             pl.net_sales += money(i.line_total) - share
             pl.tax += money(i.tax_amount or 0)
-            if i.unit_cost is None:
+            if i.cost is None:
                 pl.cost_known = False
             else:
-                pl.cost += money(i.unit_cost) * i.quantity
+                pl.cost += money(i.cost)
             if pl.key not in seen:
                 pl.bills += 1
                 seen.add(pl.key)
 
     R = models.ReturnRequest
-    for r, unit_cost in (db.query(R, I.unit_cost).join(I, I.id == R.bill_item_id)
+    for r, back in (db.query(R, costing.returned_cost_sql(R.quantity)).join(I, I.id == R.bill_item_id)
                          .filter(R.status == "completed", R.refunded_at >= lo, R.refunded_at < hi).all()):
         pl = line(r.product_id, r.product_name)
         pl.units_returned += r.quantity
         pl.net_sales -= money(r.refund_amount)
         pl.tax -= money(r.refund_tax)
-        if r.item_condition in models.RESTOCKABLE_CONDITIONS and unit_cost is not None:
-            pl.cost -= money(unit_cost) * r.quantity
+        if r.item_condition in models.RESTOCKABLE_CONDITIONS and back is not None:
+            pl.cost -= money(back)
 
     ids = [pl.product_id for pl in lines.values() if pl.product_id]
     cats = dict(db.query(P.id, P.category).filter(P.id.in_(ids)).all()) if ids else {}
@@ -321,9 +321,9 @@ def data_notes(db: Session, include_profit: bool) -> list[str]:
                  .filter(models.Product.is_active.is_(True), models.Product.stock_quantity.is_(None)).scalar())
     notes = [f"{uncounted} product(s) on sale have no recorded stock count, so stock advice for them can only be based on sales demand."] if uncounted else []
     if include_profit:
-        n = db.query(func.count(models.Product.id)).filter(models.Product.is_active.is_(True), models.Product.cost_price.is_(None)).scalar()
+        n = len(costing.products_without_cost(db))
         if n:
-            notes.append(f"{n} product(s) on sale have no purchase cost, so profit for their sales is unknown and left out of product profit.")
+            notes.append(f"{n} product(s) in stock have units without a purchase cost, so profit for their sales is unknown and left out of product profit.")
     return notes
 
 

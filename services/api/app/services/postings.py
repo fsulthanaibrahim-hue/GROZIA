@@ -7,7 +7,11 @@ neither is). Each event has a unique source_key: posting it again does nothing.
   bill:{id}:cogs        cost of the goods sold   Dr Cost of Goods Sold  Cr Inventory  (quantity x the purchase cost recorded
                                                  on the bill line at the time of sale; lines without a cost are not posted
                                                  and are listed as missing costs, never guessed)
+                        A credit sale debits Customer Receivables for the part on account (bills.credit_amount).
   bill cancelled        both entries reversed on the cancellation date
+  customer_receipt:{id}:post  payment from a customer on account
+                                                 Dr Cash / UPI Clearing / Card Clearing / Bank  Cr Customer Receivables
+                        (a void reverses it)
   refund:{id}:paid      refund handed over       Dr Sales Returns (refund less its GST)  Dr GST Payable (the refund's GST)
                                                  Cr Cash / UPI / Card Clearing (refund method)
   refund:{id}:restock   unopened item back       Dr Inventory  Cr Cost of Goods Sold (its recorded cost)
@@ -28,7 +32,7 @@ from sqlalchemy.orm import Session
 
 from app import models
 from app.core.config import IST
-from app.services import ledger
+from app.services import costing, ledger
 
 PAY_ACCOUNT = {"cash": "cash", "upi": "upi_clearing", "card": "card_clearing"}
 EXPENSE_PAY_ACCOUNT = {"cash": "cash", "bank": "bank", "upi": "bank", "card": "bank"}
@@ -49,16 +53,21 @@ def bill_number(bid: int) -> str:
 # ------------------------------------------------------------------------------------------------------------ sales
 
 def bill_sale(db: Session, bill: models.Bill, actor_id: int | None, historical: bool = False) -> None:
-    pays = [(p.method, ledger.money(p.amount)) for p in bill.payments] or [(bill.payment_method, ledger.money(bill.total))]
+    credit = ledger.money(bill.credit_amount or 0)
+    pays = [(p.method, ledger.money(p.amount)) for p in bill.payments]
+    if not pays and not credit:  # bills from before itemised payments
+        pays = [(bill.payment_method, ledger.money(bill.total))]
     tax = ledger.money(sum((i.tax_amount or D0) for i in bill.items))
     total = ledger.money(bill.total)
     when = ist_date(bill.created_at)
     lines = [(PAY_ACCOUNT[m], amt, D0, f"{m.upper()} received") for m, amt in pays]
+    if credit > 0:  # sold on account: the customer owes it (cleared by their receipts)
+        lines.append(("receivables", credit, D0, f"On account: {bill.customer.name if bill.customer else 'customer'}, due {bill.due_date}"))
     lines += [("gst_payable", D0, tax, "GST collected"), ("sales", D0, total - tax, "Sales (net of discounts)")]
     if total > 0:   # a bill discounted to ₹0 takes no money: there is no sale to record (its cost of goods still is)
         ledger.post(db, entry_date=when, description=f"Sale {bill_number(bill.id)}", source_type="bill", source_id=bill.id,
                     lines=lines, source_key=f"bill:{bill.id}:sale", actor_id=actor_id, historical=historical)
-    cost = ledger.money(sum(i.quantity * i.unit_cost for i in bill.items if i.unit_cost is not None))
+    cost = ledger.money(sum((c for c in map(costing.line_cost, bill.items) if c is not None), D0))
     if cost > 0:
         ledger.post(db, entry_date=when, description=f"Cost of goods sold, {bill_number(bill.id)}", source_type="bill",
                     source_id=bill.id, lines=[("cogs", cost, D0), ("inventory", D0, cost)], source_key=f"bill:{bill.id}:cogs",
@@ -74,6 +83,23 @@ def bill_cancelled(db: Session, bill: models.Bill, actor_id: int | None, histori
                            source_key=f"bill:{bill.id}:cancel:{event}")
 
 
+def customer_receipt(db: Session, r: models.CustomerReceipt, c: models.Customer, actor_id: int | None) -> None:
+    from app.services.customer_accounts import RECEIPT_PAY_ACCOUNT, receipt_number
+    amt = ledger.money(r.amount)
+    ledger.post(db, entry_date=r.receipt_date, description=f"Receipt {receipt_number(r.id)} from {c.name}" + (f" ({r.reference})" if r.reference else ""),
+                source_type="customer_receipt", source_id=r.id,
+                lines=[(RECEIPT_PAY_ACCOUNT[r.method], amt, D0, f"Received by {r.method.upper()}"), ("receivables", D0, amt, c.name)],
+                source_key=f"customer_receipt:{r.id}:post", actor_id=actor_id)
+
+
+def customer_receipt_voided(db: Session, r: models.CustomerReceipt, actor_id: int | None) -> None:
+    from app.services.customer_accounts import receipt_number
+    e = db.query(models.JournalEntry).filter(models.JournalEntry.source_key == f"customer_receipt:{r.id}:post").first()
+    if e is not None:
+        ledger.reverse(db, e, on=ist_date(r.voided_at), reason=f"{receipt_number(r.id)} voided: {r.void_reason}",
+                       actor_id=actor_id, source_key=f"customer_receipt:{r.id}:void")
+
+
 # ---------------------------------------------------------------------------------------------------------- refunds
 
 def refund_paid(db: Session, r: models.ReturnRequest, actor_id: int | None, historical: bool = False) -> None:
@@ -86,8 +112,8 @@ def refund_paid(db: Session, r: models.ReturnRequest, actor_id: int | None, hist
                 source_key=f"refund:{r.id}:paid", actor_id=actor_id, historical=historical)
     if r.item_condition in models.RESTOCKABLE_CONDITIONS:
         item = db.get(models.BillItem, r.bill_item_id)
-        if item is not None and item.unit_cost is not None:
-            cost = ledger.money(item.unit_cost * r.quantity)
+        cost = costing.returned_cost(item, r.quantity) if item is not None else None
+        if cost is not None:
             if cost > 0:
                 ledger.post(db, entry_date=when, description=f"{num}: unopened item back in stock", source_type="refund",
                             source_id=r.id, lines=[("inventory", cost, D0), ("cogs", D0, cost)],
@@ -201,7 +227,7 @@ def post_history(db: Session, actor_id: int | None) -> dict:
                      .filter(M.movement_type == "received").order_by(M.id)):
         run("goods_received", f"Goods received #{mv.id}", lambda mv=mv, b=b, p=p: goods_received(db, mv, b, p, actor_id, historical=True))
     I = models.BillItem
-    missing_cost = (db.query(I).join(B, B.id == I.bill_id).filter(B.payment_status == "paid", I.unit_cost.is_(None)).count())
+    missing_cost = (db.query(I).join(B, B.id == I.bill_id).filter(B.payment_status == "paid", costing.LINE_COST.is_(None)).count())
     return {"stats": stats, "entries": sum(v["entries"] for v in stats.values()), "problems": problems,
             "bill_lines_without_cost": missing_cost}
 
@@ -265,17 +291,6 @@ def supplier_payment(db: Session, p: models.SupplierPayment, v: models.Vendor, a
                 source_type="supplier_payment", source_id=p.id,
                 lines=[("payables", amt, D0, v.company_name), (SUPPLIER_PAY_ACCOUNT.get(p.method, "bank"), D0, amt, f"Paid by {p.method}")],
                 source_key=f"supplier_payment:{p.id}:post", actor_id=actor_id)
-
-
-def damage_write_off(db: Session, r: models.DamageReport, product: models.Product, actor_id: int | None) -> None:
-    """Approved internal damage: Dr Inventory Write-offs  Cr Inventory, at the recorded cost (nothing when no cost is known)."""
-    if r.unit_cost is None:
-        return
-    value = ledger.money(r.unit_cost * r.quantity)
-    if value > 0:
-        ledger.post(db, entry_date=ledger_today(), description=f"Damaged stock DMG-{r.id:05d}: {product.name} × {r.quantity}",
-                    source_type="damage", source_id=r.id, lines=[("write_off", value, D0, r.reason), ("inventory", D0, value)],
-                    source_key=f"damage:{r.id}:write_off", actor_id=actor_id)
 
 
 def ledger_today() -> date:

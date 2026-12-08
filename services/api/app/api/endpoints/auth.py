@@ -1,7 +1,9 @@
-"""Sign in, sign out and the signed-in user (/api/login, /api/logout, /api/me)."""
+"""Sign in, sign out and the signed-in user (/api/login, /api/logout, /api/me, /api/me/theme)."""
 import logging
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -14,6 +16,20 @@ from app.services.audit import write_audit
 
 router = APIRouter()
 logger = logging.getLogger("grozia.api")
+
+# The signed-in person's Light/Dark choice, mirrored into a readable cookie so the web app's server can render the
+# right theme in the first HTML (no flash). It holds only "light" or "dark": no identity, nothing secret. The account
+# setting (users.ui_theme) is the source of truth; login and /api/me re-sync the cookie, logout removes it.
+THEME_COOKIE = "grozia_theme"
+THEMES = ("light", "dark")
+
+
+def _theme_of(user) -> str:
+    return user.ui_theme if user.ui_theme in THEMES else "light"
+
+
+def _set_theme_cookie(response: Response, theme: str) -> None:
+    response.set_cookie(key=THEME_COOKIE, value=theme, httponly=False, samesite="lax", secure=False, path="/")
 
 
 @router.post("/api/login")
@@ -51,6 +67,7 @@ def login(response: Response, body: LoginRequest | None = None,
 
     response.set_cookie(key="access_token", value=token, httponly=True, samesite="lax", secure=False, path="/")
     response.set_cookie(key="user_role", value=user.role, httponly=False, samesite="lax", secure=False, path="/")
+    _set_theme_cookie(response, _theme_of(user))  # this account's own theme, replacing whoever signed in before
     return {"message": f"Welcome {user.role}!", "role": user.role}
 
 
@@ -67,16 +84,38 @@ def logout(request: Request, response: Response, db: Session = Depends(get_db)):
             db.rollback()
     response.delete_cookie("access_token", path="/")
     response.delete_cookie("user_role", path="/")
+    response.delete_cookie(THEME_COOKIE, path="/")  # the sign-in page and the next person start from the default
     return {"message": "Logged out"}
 
 
 # --- ME ---
 @router.get("/api/me")
-def get_me(payload: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+def get_me(response: Response, payload: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     # Same token check as every other endpoint. An expired session is a routine 401 (the app goes back to
     # the login page), not an error worth logging - uvicorn's access log already records the 401.
     user = db.query(models.User).filter(models.User.email == payload.get("sub")).first()
     if not user:
         raise HTTPException(status_code=401, detail="User no longer exists")
     pages = [p.page for p in db.query(models.UserPage).filter(models.UserPage.user_id == user.id).all()]
-    return {"id": user.id, "email": user.email, "role": user.role, "full_name": user.full_name, "pages": pages}
+    theme = _theme_of(user)
+    _set_theme_cookie(response, theme)  # keeps the cookie in step if it was cleared or changed on another device
+    return {"id": user.id, "email": user.email, "role": user.role, "full_name": user.full_name, "pages": pages,
+            "theme": theme}
+
+
+class ThemeIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    theme: Literal["light", "dark"]
+
+
+@router.put("/api/me/theme")
+def set_my_theme(body: ThemeIn, response: Response, payload: dict = Depends(get_current_user),
+                 db: Session = Depends(get_db)):
+    """Save the signed-in person's own theme. There is no user id in the request: it always changes the caller's own
+    row, so one person's choice (the Owner's included) never changes anyone else's."""
+    user = db.get(models.User, payload["uid"])  # the account behind this session, checked by get_current_user
+    if user.ui_theme != body.theme:
+        user.ui_theme = body.theme
+        db.commit()
+    _set_theme_cookie(response, body.theme)
+    return {"theme": body.theme}

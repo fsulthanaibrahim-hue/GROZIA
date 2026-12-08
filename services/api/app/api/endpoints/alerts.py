@@ -10,7 +10,7 @@ from app import models
 from app.api.dependencies import require_role
 from app.db.session import get_db
 from app.schemas import AlertRuleIn
-from app.services import finance
+from app.services import expiry_alerts, finance
 from app.services.alerts import ALERTS_PAGE, TRIGGERS, _apply_rule, my_alerts_query, serialize_alert, serialize_rule
 from app.services.notifications import current_user_id
 from app.utils.pagination import PageParams, envelope, page_params, paginate
@@ -30,6 +30,7 @@ def alerts_summary(db: Session = Depends(get_db), user: dict = Depends(ALERTS_PA
         "approved": base.filter(A.resolution == "approved").count(),
         "rejected": base.filter(A.resolution == "rejected").count(),
         "urgent_open": base.filter(A.status != "resolved", A.priority.in_(["high", "urgent"])).count(),
+        "expiry": expiry_alerts.open_counts(db, uid),
     }
 
 
@@ -39,6 +40,8 @@ def list_alerts(
     priority: str | None = Query(default=None, pattern="^(low|normal|high|urgent)$"),
     status: str | None = Query(default=None, pattern="^(pending_action|awaiting_information|resolved)$"),
     unread: bool = False, date_from: date | None = None, date_to: date | None = None,
+    location: str | None = Query(default=None, pattern="^(store|godown)$"),
+    level: str | None = Query(default=None, pattern="^(expiry_2_days|expiry_1_day|expires_today|expired)$"),
     limit: int = Query(default=100, ge=1, le=500),
     p: PageParams | None = Depends(page_params),
     db: Session = Depends(get_db), user: dict = Depends(ALERTS_PAGE),
@@ -54,6 +57,10 @@ def list_alerts(
         q = q.filter(A.status == status)
     if unread:
         q = q.filter(R.read_at.is_(None))
+    if location:
+        q = q.filter(A.location_id == (models.STORE_ID if location == "store" else models.GODOWN_ID))
+    if level:
+        q = q.filter(A.alert_level == level)
     if date_from:
         q = q.filter(A.created_at >= finance.day_start(date_from))
     if date_to:
@@ -77,6 +84,35 @@ def list_alerts(
     statuses = dict(db.query(models.ReturnRequest.id, models.ReturnRequest.status).filter(models.ReturnRequest.id.in_(req_ids)).all()) if req_ids else {}
     out = [serialize_alert(a, read_at, cashiers.get(a.created_by), statuses.get(a.entity_id)) for a, read_at in rows]
     return out if p is None else envelope(out, total, p)
+
+
+# ---------------------------------------------------------------------------- expiry monitoring (Celery Beat)
+
+EXPIRY_ADMIN = require_role(["Owner", "Store Manager"])
+
+
+@router.get("/api/alerts/expiry-scan")
+def expiry_scan_status(db: Session = Depends(get_db), user: dict = Depends(EXPIRY_ADMIN)):
+    """The schedule and the last runs (Celery Beat / manual), so anyone responsible can see that it really ran."""
+    from app.worker.celery_app import TIMEZONE, expiry_schedule, scan_time
+    sched = expiry_schedule()
+    h, m = scan_time()
+    runs = expiry_alerts.recent_runs(db)
+    last_beat = next((r for r in runs if r["trigger"] == "beat"), None)
+    return {"timezone": TIMEZONE, "daily_at": f"{h:02d}:{m:02d}", "testing_interval_seconds": sched if isinstance(sched, float) else None,
+            "window_days": expiry_alerts.WINDOW_DAYS, "last_scheduled_run": last_beat, "runs": runs}
+
+
+@router.post("/api/alerts/expiry-scan")
+def run_expiry_scan(db: Session = Depends(get_db), user: dict = Depends(EXPIRY_ADMIN)):
+    """Run the expiry scan now (the same job Celery Beat runs every day). Safe to repeat: nothing is raised twice."""
+    uid = current_user_id(db, user)
+    out = expiry_alerts.run_job(db, "manual", actor_id=uid)
+    out.pop("alert_ids", None)
+    db.add(models.AuditLog(user_email=user["sub"], action="EXPIRY_SCAN_MANUAL",
+                           details=f"{out['batches_checked']} batch(es) checked, {out['alerts_created']} new alert(s)"))
+    db.commit()
+    return out
 
 
 @router.get("/api/alerts/{alert_id}")
@@ -119,7 +155,7 @@ def mark_all_alerts_read(db: Session = Depends(get_db), user: dict = Depends(ALE
     now = models.utcnow()
     n = (db.query(models.AlertRecipient).filter(models.AlertRecipient.user_id == uid, models.AlertRecipient.read_at.is_(None))
          .update({models.AlertRecipient.read_at: now}, synchronize_session=False))
-    db.query(models.Notification).filter(models.Notification.user_id == uid, models.Notification.kind == "alert",
+    db.query(models.Notification).filter(models.Notification.user_id == uid, models.Notification.kind.in_(("alert", "expiry_alert")),
                                          models.Notification.read_at.is_(None)).update({models.Notification.read_at: now},
                                                                                      synchronize_session=False)
     db.commit()
@@ -128,7 +164,8 @@ def mark_all_alerts_read(db: Session = Depends(get_db), user: dict = Depends(ALE
 
 @router.get("/api/alert-rules/triggers")
 def list_triggers(user: dict = Depends(ALERTS_PAGE)):
-    return [{"event": k, "label": v["label"], "alert_type": v["alert_type"], "conditions": v["conditions"]} for k, v in TRIGGERS.items()]
+    return [{"event": k, "label": v["label"], "alert_type": v["alert_type"], "conditions": v["conditions"],
+             "roles": v.get("roles")} for k, v in TRIGGERS.items()]
 
 
 @router.get("/api/alert-rules")

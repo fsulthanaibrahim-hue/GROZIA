@@ -4,6 +4,7 @@ from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app import models
+from app.services.notifications import notify, staff_with
 from app.api.dependencies import forbid_roles, require_page, require_role
 from app.db.session import get_db
 from app.schemas import ComplaintCreate, ComplaintStatusUpdate
@@ -48,6 +49,11 @@ def create_complaint(complaint: ComplaintCreate, db: Session = Depends(get_db), 
                          category=complaint.category, product_id=None, status="open")
     db.add(n)
     write_audit(db, user["sub"], "CREATE_COMPLAINT", f"Complaint: {complaint.description}")
+    db.flush()
+    # The Owner and Store Managers who handle complaints are told (not the person who logged it).
+    actor = db.query(models.User.id).filter(models.User.email == user["sub"]).scalar()
+    notify(db, [u for u in staff_with(db, ("Owner", "Store Manager"), "complaints") if u != actor], kind="complaint",
+           title=f"New complaint from {n.customer_name}", body=f"{n.category}: {n.description}"[:500], link="/complaints")
     db.commit()
     db.refresh(n)
     return {"id": n.id, "message": "Complaint logged"}

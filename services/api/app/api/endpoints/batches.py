@@ -6,10 +6,10 @@ from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app import models
-from app.api.dependencies import forbid_roles, require_page
+from app.api.dependencies import forbid_roles, require_any_page, require_page
 from app.db.session import get_db
-from app.schemas.batches import BatchEditIn, ShelfBatchIn
-from app.services import finance
+from app.schemas.batches import BatchCostIn, BatchEditIn, ShelfBatchIn
+from app.services import batches as batch_svc, finance, stock
 from app.services.batches import SOON_DAYS, add_batch, product_summaries, serialize, status_filter, summary, unbatched_units
 from app.utils.pagination import PageParams, envelope, page_params, paginate
 
@@ -109,3 +109,13 @@ def product_batches(product_id: int, db: Session = Depends(get_db), user: dict =
     return {"product": {"id": p.id, "name": p.name, "stock_quantity": p.stock_quantity, "reorder_level": p.reorder_level, "unit": p.unit},
             "batches": [serialize(b, p, t) for b in rows], "unbatched_units": unbatched_units(db, p),
             "expiry": product_summaries(db, [p.id], t)[p.id], "as_of": t.isoformat()}
+
+
+@router.put("/batches/{batch_id}/cost")
+def set_batch_cost(batch_id: int, body: BatchCostIn, db: Session = Depends(get_db),
+                   user: dict = Depends(require_any_page(["products", "accounts"])), _ro: dict = Depends(forbid_roles(["Cashier"]))):
+    """Record a missing purchase cost (or correct a wrong one) for a batch and the same lot at the other location.
+    Never for a batch on a posted supplier invoice; the ledger gets a separate adjustment, nothing is rewritten."""
+    out = batch_svc.set_cost(db, batch_id, body.unit_cost, body.reason, user["sub"], stock.user_id(db, user["sub"]))
+    db.commit()
+    return out

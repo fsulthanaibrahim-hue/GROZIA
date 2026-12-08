@@ -5,18 +5,36 @@ import io
 from datetime import date, timezone
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
+from html import escape
+from pydantic import BaseModel, field_validator
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app import models
 from app.api.dependencies import require_any_page, require_role
 from app.db.session import get_db
-from app.services import finance, settings
+from app.services import audit, finance, settings
+from app.services import email as mailer
 from app.services.audit import MODULES, module_for
 from app.utils.pagination import PageParams, envelope, page_params, paginate
 
 router = APIRouter()
+
+
+class EmailTestIn(BaseModel):
+    to: str
+
+    @field_validator("to")
+    @classmethod
+    def _to(cls, v: str) -> str:
+        v = v.strip().lower()
+        if len(v) > 254 or not mailer.EMAIL_RE.match(v):
+            raise ValueError("Enter a valid email address to send the test to")
+        return v
+
+
 OWNER = require_role(["Owner"])
 A = models.AuditLog
 
@@ -26,6 +44,93 @@ A = models.AuditLog
 @router.get("/api/settings")
 def get_settings(db: Session = Depends(get_db), user: dict = Depends(OWNER)):
     return settings.load(db)
+
+
+# ---------------------------------------------------------------------------- email (SMTP) setup: Owner only
+# The settings live only in the API environment (services/api/.env); these endpoints report and test them and never
+# return or log the password.
+
+def _last(db: Session, action: str) -> dict | None:
+    """The last connection check / test email (kept in the audit log, so it survives restarts)."""
+    a = db.query(A).filter(A.action == action).order_by(A.id.desc()).first()
+    if a is None:
+        return None
+    return {**(a.new_value or {}), "at": a.created_at.isoformat() if a.created_at else None, "by": a.user_email}
+
+
+def _status(db: Session) -> dict:
+    s = mailer.admin_status()
+    s["state"] = "not_configured" if not s["configured"] or s["problems"] else "complete"
+    s["state_label"] = mailer.STATUS[s["state"]]
+    s["last_check"], s["last_test"] = _last(db, "EMAIL_SMTP_CHECK"), _last(db, "EMAIL_TEST_SEND")
+    return s
+
+
+@router.get("/api/settings/email")
+def email_status(db: Session = Depends(get_db), user: dict = Depends(OWNER)):
+    return _status(db)
+
+
+@router.post("/api/settings/email/check")
+async def email_check(db: Session = Depends(get_db), user: dict = Depends(OWNER)):
+    """Connect, encrypt and log in to the mail server as configured; nothing is sent."""
+    result = await run_in_threadpool(mailer.check_connection)
+    audit.record(db, user["sub"], "EMAIL_SMTP_CHECK", module="settings",
+                 details="SMTP connection check: " + ("passed" if result["ok"] else f"{result['label']}: {result['error']}"),
+                 new={"ok": result["ok"], "result": result["result"], "label": result["label"], "error": result["error"]})
+    db.commit()
+    return {**result, "status": _status(db)}
+
+
+@router.post("/api/settings/email/test")
+async def email_test(body: EmailTestIn, db: Session = Depends(get_db), user: dict = Depends(OWNER)):
+    """Send one real test message to an address the Owner types. "Test Email Sent" only when the mail server accepted
+    it (whether it then reaches the inbox is up to the receiving mail system)."""
+    shop = settings.shop_profile(db)
+    name = shop.get("name") or "GROZIA"
+    body_text = "If you are reading it, GROZIA can send customer emails (return updates and refunds) through your mail server."
+    text = f"This is a test email from {name}.\n\n{body_text}"
+    html = f"<p>This is a test email from <b>{escape(name)}</b>.</p><p>{body_text}</p>"
+    try:
+        message_id = await run_in_threadpool(mailer.send_email, body.to, f"{name}: test email", html, text)
+    except mailer.EmailError as e:
+        kind = e.kind if e.kind in ("connection", "tls", "auth") else "not_configured" if e.kind == "config" else "delivery"
+        out = {"sent": False, "to": body.to, "result": kind, "label": mailer.STATUS[kind], "error": str(e), "message_id": None}
+    else:
+        out = {"sent": True, "to": body.to, "result": "sent", "label": mailer.STATUS["sent"], "error": None, "message_id": message_id}
+    audit.record(db, user["sub"], "EMAIL_TEST_SEND", module="settings",
+                 details=f"Test email to {body.to}: " + ("accepted by the mail server" if out["sent"] else f"{out['label']}: {out['error']}"),
+                 new={k: out[k] for k in ("sent", "to", "result", "label", "error")})
+    db.commit()
+    out["message"] = (f"The mail server accepted the test email for {body.to}. Check that inbox (and its spam folder)."
+                      if out["sent"] else f"Not sent ({out['label']}): {out['error']}")
+    return {**out, "status": _status(db)}
+
+
+@router.get("/api/settings/email/history")
+def email_history(status: str | None = Query(default=None, pattern="^(pending|sending|sent|failed|skipped)$"),
+                  p: PageParams | None = Depends(page_params), db: Session = Depends(get_db), user: dict = Depends(OWNER)):
+    """Every customer email GROZIA has recorded (newest first), with its return, so failed ones can be found and retried."""
+    from app.services import return_emails
+    from app.services.returns import return_number
+    E, R = models.ReturnEmail, models.ReturnRequest
+    q = db.query(E, R).join(R, R.id == E.return_request_id).order_by(E.id.desc())
+    if status:
+        q = q.filter(E.status == status)
+    p = p or PageParams(page=1, page_size=25)
+    rows, total, p = paginate(q, p)
+    items = []
+    for e, r in rows:
+        items.append({"id": e.id, "kind": e.kind, "label": return_emails.KIND_LABEL[e.kind], "recipient": e.recipient,
+                      "status": e.status, "status_label": return_emails.STATUS_LABEL[e.status], "attempts": e.attempts,
+                      "retry_count": e.retry_count, "error": e.last_error, "created_at": e.created_at.isoformat(),
+                      "last_attempt_at": e.last_attempt_at.isoformat() if e.last_attempt_at else None,
+                      "sent_at": e.sent_at.isoformat() if e.sent_at else None,
+                      "return_id": r.id, "return_number": return_number(r.id), "product": r.product_name,
+                      **return_emails.recipient_info(r, e),
+                      "can_retry": e.status in ("failed", "skipped") or return_emails.is_stuck(e)})
+    counts = dict(db.query(E.status, func.count(E.id)).group_by(E.status).all())
+    return envelope(items, total, p, counts=counts)
 
 
 @router.put("/api/settings/{section}")

@@ -131,7 +131,7 @@ def test_assistant_answers_expiry_questions_from_batches(people, db, monkeypatch
     owner = people["owner"]
     pid = owner.post("/api/products", json={**BASE, "opening_stock": {"quantity": 6, "batch_number": "SOON",
                                                                         "expires_on": str(TODAY + timedelta(days=3))}}).json()["id"]
-    owner.post(f"/api/inventory/products/{pid}/stock", json={"kind": "received", "quantity": 4, "batch_number": "LATER",
+    owner.post(f"/api/inventory/products/{pid}/stock", json={"kind": "received", "unit_cost": 10, "quantity": 4, "batch_number": "LATER",
                                                              "expires_on": str(TODAY + timedelta(days=60))})
     milk = models.Product(name="Milk", category="Dairy", price=50)
     db.add(milk)

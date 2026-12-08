@@ -14,6 +14,14 @@
   cancel    pending: the requester or the Owner; approved but not dispatched: the Owner only, with a reason. Goods in
             transit or received cannot be cancelled (they already moved; a new transfer moves them back)  -> cancelled
 
+A line may name one source batch ("Move to Store" on a batch row): dispatch then sends units of exactly that batch, so
+its number, dates and cost arrive unchanged. Expired batches are never transferred in either direction (they are written
+off through Damage & Loss instead).
+
+move_now  the Owner only: request, approve, dispatch and receive in one database transaction (every unit accepted). Each
+          step is still recorded (statuses, ledger entries, audit), so the history reads the same as the long way round.
+          A Store Manager's move always waits for the Owner's approval.
+
 Every step locks the transfer row and checks its status first, so a repeated click or a second user gets a clear
 error and stock is moved exactly once. Quantities, statuses and approvals are decided here, never taken from the
 client. Each step is written to the audit log and notifies the people concerned."""
@@ -66,7 +74,7 @@ def _owners(db: Session) -> list[int]:
 
 def _notify(db: Session, t: models.StockTransfer, user_ids, title: str, body: str, priority: str = "normal", skip: int | None = None) -> None:
     ids = [u for u in set(user_ids) if u and u != skip]
-    notifications.notify(db, ids, kind="stock_transfer", title=title, body=body, link=f"/transfers/{t.id}", priority=priority)
+    notifications.notify(db, ids, kind="stock_transfer", title=title, body=body, link=f"/products/transfers/{t.id}", priority=priority)
 
 
 def _route(t: models.StockTransfer) -> str:
@@ -79,6 +87,37 @@ def _lock_products(db: Session, ids) -> dict[int, models.Product]:
 
 
 # ----------------------------------------------------------------------------------------------------------- create
+
+def _store_untouched(db: Session, p: models.Product) -> bool:
+    """A product with no Store history at all (never counted, received, moved or sold there): its Store stock is
+    genuinely 0, so a transfer may start tracking it. One that was sold while uncounted still needs a count first,
+    because its real shelf quantity is unknown."""
+    if p.stock_quantity is not None:
+        return False
+    moved = db.query(models.StockMovement.id).filter(models.StockMovement.product_id == p.id,
+                                                     models.StockMovement.location_id == models.STORE_ID).first()
+    sold = db.query(models.BillItem.id).filter(models.BillItem.product_id == p.id).first()
+    return moved is None and sold is None
+
+
+def _check_batch(db: Session, p: models.Product, batch_id: int, location_id: int, units: int, lock: bool = False) -> models.StockBatch:
+    """The named source batch must be this product's, at the source location, not expired, with enough units left."""
+    B = models.StockBatch
+    q = db.query(B).filter(B.id == batch_id)
+    b = (q.with_for_update() if lock else q).first()
+    if b is None or b.product_id != p.id:
+        raise HTTPException(status_code=422, detail=f"That batch does not belong to {p.name}")
+    if b.location_id != location_id:
+        raise HTTPException(status_code=409, detail=f"Batch {b.batch_number} of {p.name} is not in the {locations.name(location_id)}")
+    if b.expires_on is not None and b.expires_on < finance.today_ist():
+        raise HTTPException(status_code=409, detail=f"Batch {b.batch_number} of {p.name} expired on {b.expires_on:%d %b %Y}: expired "
+                                                    "stock is never transferred. Report it in Damage & Loss for write-off.")
+    if units > b.remaining_quantity:
+        raise HTTPException(status_code=409, detail=f"Batch {b.batch_number} of {p.name} has only {b.remaining_quantity} unit(s) "
+                                                    f"in the {locations.name(location_id)}, so {units} cannot be moved")
+    return b
+
+
 
 def create(db: Session, user: dict, *, from_location: int, to_location: int, items: list[dict], reason: str,
            notes: str | None, client_request_id=None) -> models.StockTransfer:
@@ -111,16 +150,19 @@ def create(db: Session, user: dict, *, from_location: int, to_location: int, ite
         if i["quantity"] > have:
             raise HTTPException(status_code=409, detail=f"{p.name}: only {have} unit(s) in the {locations.name(from_location)}, "
                                                         f"so {i['quantity']} cannot be requested")
-        if to_location == models.STORE_ID and p.stock_quantity is None:
+        if to_location == models.STORE_ID and p.stock_quantity is None and not _store_untouched(db, p):
             raise HTTPException(status_code=409, detail=f"{p.name}'s Store stock was never counted: count it first, so the "
                                                         "transferred units add up correctly")
+        if i.get("batch_id") is not None:
+            _check_batch(db, p, i["batch_id"], from_location, i["quantity"])
     uid = _uid(db, user["sub"])
     t = T(from_location_id=from_location, to_location_id=to_location, status="pending_approval", reason=reason, notes=notes,
           requested_by=uid, requested_at=models.utcnow(), client_request_id=client_request_id)
     db.add(t)
     db.flush()
     for i in items:
-        db.add(I(transfer_id=t.id, product_id=i["product_id"], requested_quantity=i["quantity"], note=i.get("note")))
+        db.add(I(transfer_id=t.id, product_id=i["product_id"], requested_quantity=i["quantity"], note=i.get("note"),
+                 source_batch_id=i.get("batch_id")))
     record(db, user["sub"], "TRANSFER_REQUEST", details=f"{ref(t.id)} {_route(t)}: " + ", ".join(
         f"{prods[i['product_id']].name} × {i['quantity']}" for i in items), entity_type="stock_transfer", entity_id=t.id,
         new={"status": t.status, "items": {str(i["product_id"]): i["quantity"] for i in items}}, reason=reason, module="inventory")
@@ -237,6 +279,11 @@ def dispatch(db: Session, user: dict, tid: int, quantities: dict[int, int] | Non
                                   reason=f"Transfer {ref(t.id)} to the {locations.name(t.to_location_id)}", reference=ref(t.id))
         db.add(mv)
         db.flush()
+        if line.source_batch_id is not None:   # exactly the batch that was asked for
+            b = _check_batch(db, p, line.source_batch_id, t.from_location_id, q, lock=True)
+            _allocate(db, mv, b, -q)
+            db.add(TB(item_id=line.id, source_batch_id=b.id, quantity=q))
+            continue
         for bid, n in _take_for_transfer(db, mv, p, q, have):
             db.add(TB(item_id=line.id, source_batch_id=bid, quantity=n))
     t.status, t.dispatched_by, t.dispatched_at, t.dispatch_note = "in_transit", uid, models.utcnow(), note
@@ -309,6 +356,8 @@ def receive(db: Session, user: dict, tid: int, lines_in: dict[int, dict], note: 
         if not got:
             continue
         have = locations.quantity(db, p, t.to_location_id, lock=True)
+        if have is None and t.to_location_id == models.STORE_ID and _store_untouched(db, p):
+            have = 0   # a new product's first stock on the shelf: the Store starts being tracked with this transfer
         if have is None:
             raise HTTPException(status_code=409, detail=f"{p.name}'s {locations.name(t.to_location_id)} stock was never counted: "
                                                         "count it first")
@@ -363,6 +412,23 @@ def cancel(db: Session, user: dict, tid: int, reason: str) -> models.StockTransf
 
 # ---------------------------------------------------------------------------------------------------------- reading
 
+def move_now(db: Session, user: dict, t: models.StockTransfer, note: str | None) -> models.StockTransfer:
+    """The Owner's one-step move of a transfer just requested: approved, dispatched and received in full, in the
+    caller's transaction (nothing is saved unless every step succeeds)."""
+    _owner_only(user, "move stock without approval: send it as a request, or ask the Owner to")
+    approve(db, user, t.id, None, note or "Moved directly by the Owner")
+    db.flush()
+    dispatch(db, user, t.id, None, note)
+    db.flush()   # the session does not autoflush: receive reads the dispatched batch rows
+    lines = db.query(I).filter(I.transfer_id == t.id, I.dispatched_quantity > 0).all()
+    return receive(db, user, t.id, {x.product_id: {"received": x.dispatched_quantity} for x in lines}, note)
+
+
+def _batch_label(db: Session, batch_id: int | None) -> dict | None:
+    b = db.get(models.StockBatch, batch_id) if batch_id else None
+    return {"id": b.id, "batch_number": b.batch_number, "expires_on": b.expires_on.isoformat() if b.expires_on else None} if b else None
+
+
 def serialize(db: Session, t: models.StockTransfer, full: bool = False) -> dict:
     lines = db.query(I).filter(I.transfer_id == t.id).order_by(I.id).all()
     ids = {t.requested_by, t.decided_by, t.dispatched_by, t.received_by, t.cancelled_by} - {None}
@@ -383,7 +449,8 @@ def serialize(db: Session, t: models.StockTransfer, full: bool = False) -> dict:
            "items": [{"id": x.id, "product_id": x.product_id, "name": prods[x.product_id].name, "unit": prods[x.product_id].unit,
                       "image_url": prods[x.product_id].image_url, "requested": x.requested_quantity, "approved": x.approved_quantity,
                       "dispatched": x.dispatched_quantity, "received": x.received_quantity, "damaged": x.damaged_quantity,
-                      "missing": x.missing_quantity, "note": x.note} for x in lines]}
+                      "missing": x.missing_quantity, "note": x.note,
+                      "requested_batch": _batch_label(db, x.source_batch_id)} for x in lines]}
     if full:
         B = models.StockBatch
         per_item = defaultdict(list)
@@ -391,8 +458,15 @@ def serialize(db: Session, t: models.StockTransfer, full: bool = False) -> dict:
             b = db.get(B, a.source_batch_id) if a.source_batch_id else None
             per_item[a.item_id].append({"batch_number": b.batch_number if b else None, "expires_on": at(b.expires_on) if b else None,
                                         "quantity": a.quantity, "received": a.received_quantity})
+        moves = defaultdict(list)
+        for m in (db.query(models.StockMovement).filter(models.StockMovement.transfer_id == t.id)
+                  .order_by(models.StockMovement.id)):
+            moves[m.product_id].append({"location": locations.name(m.location_id), "type": m.movement_type,
+                                        "before": m.quantity_after - m.quantity_change, "after": m.quantity_after,
+                                        "change": m.quantity_change, "at": at(m.created_at)})
         for it in out["items"]:
             it["batches"] = per_item.get(it["id"], [])
+            it["stock_moves"] = moves.get(it["product_id"], [])
             src = prods[it["product_id"]]
             it["available_at_source"] = locations.quantity(db, src, t.from_location_id)
         out["history"] = [{"action": a.action, "by": a.user_email, "at": a.created_at.isoformat() + "Z" if a.created_at else None,

@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from app import models
 from app.schemas.inventory import MAX_UNITS, StockEntryIn
-from app.services import batches, locations
+from app.services import batches, costing, locations
 
 MOVEMENT_LABEL = {"count": "Stock count", "received": "Goods received", "adjustment": "Adjustment",
                   "sale": "Sold", "return": "Returned to stock", "cancellation": "Bill cancelled",
@@ -62,6 +62,9 @@ def sale_movements(db: Session, bill: models.Bill, actor_id: int | None) -> None
                 batches.adjust_batch(db, mv, bid, -n)  # the batch the cashier scanned
                 exact += n
             batches.take(db, mv, qty - exact, stock_before=after + qty - exact, skip_expired=True)  # first to expire, first out
+            # cost of goods sold = the cost of the units that actually left (each batch at its own cost), not a product-wide
+            # figure, so the ledger's Inventory and the stock valuation fall by the same amount
+            costing.assign_sale_costs(db, mv, [i for i in bill.items if i.product_id == pid], db.get(models.Product, pid))
 
 
 def low_stock_crossings(db: Session, bill: models.Bill) -> list[models.Product]:
@@ -72,7 +75,12 @@ def low_stock_crossings(db: Session, bill: models.Bill) -> list[models.Product]:
         if item.product_id is None:
             continue
         p = db.get(models.Product, item.product_id)
-        if p is None or p.stock_quantity is None or not p.reorder_level or p in out:
+        if p is None or p in out:
+            continue
+        # sale_movements changed the quantity with an UPDATE that bypasses the session, so the loaded product may
+        # still hold the quantity from before the sale: read the current value before comparing.
+        db.refresh(p, attribute_names=["stock_quantity"])
+        if p.stock_quantity is None or not p.reorder_level:
             continue
         sold = sum(i.quantity for i in bill.items if i.product_id == p.id)
         if p.stock_quantity <= p.reorder_level < p.stock_quantity + sold:
@@ -131,9 +139,12 @@ def stock_status(p: models.Product) -> str:
     return "ok"
 
 
-def apply_entry(db: Session, p: models.Product, body: StockEntryIn, actor_email: str) -> tuple[int, models.StockBatch | None]:
+def apply_entry(db: Session, p: models.Product, body: StockEntryIn, actor_email: str,
+                post_receipt: bool = True) -> tuple[int, models.StockBatch | None]:
     """Apply one count / delivery / adjustment to a locked product: new quantity, ledger entry, batches, audit.
-    The caller commits. Used by Record stock and by creating a product with its opening batch."""
+    The caller commits. Used by Record stock and by creating a product with its opening batch.
+    post_receipt=False: goods that are not owed to a supplier (a vendor's free replacement for damaged stock): the caller
+    posts their ledger entry instead of Dr Inventory / Cr Goods Received Not Invoiced."""
     M = models.StockMovement
     loc = locations.CODE_TO_ID[body.location]
     where = locations.name(loc)
@@ -166,7 +177,8 @@ def apply_entry(db: Session, p: models.Product, body: StockEntryIn, actor_email:
                                   unit_cost=body.unit_cost, supplier_reference=body.supplier_reference, vendor_id=body.vendor_id)
         db.flush()
         from app.services import postings
-        postings.goods_received(db, mv, batch, p, uid)   # Dr Inventory / Cr Goods Received Not Invoiced, at the delivery cost
+        if post_receipt:
+            postings.goods_received(db, mv, batch, p, uid)   # Dr Inventory / Cr Goods Received Not Invoiced, at the delivery cost
         if body.batch_code_kind:  # a code for exactly this batch (option: barcode / QR with expiry date)
             from app.services import codes
             db.flush()

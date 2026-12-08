@@ -115,22 +115,38 @@ def _active(db: Session, code: str) -> models.ProductCode | None:
             .order_by((C.code == code).desc(), C.id).first())
 
 
-def _clash(db: Session, code: str, kind: str) -> models.ProductCode | None:
+def _clash(db: Session, code: str, kind: str, product_id: int | None = None) -> models.ProductCode | None:
     """An active code a new `kind` code with this value would be confused with: the same text exactly, or the same text
-    ignoring capitals unless both are QR codes (two QR links that differ only in capitals are different codes)."""
+    ignoring capitals unless both are QR codes (two QR links that differ only in capitals are different codes).
+
+    Also a barcode held only in the products.barcode mirror (a product saved outside the codes service, e.g. an older
+    import, so it has no product_codes row): resolve() still sells that product when the code is scanned, so the code is
+    taken. The mirror is cleared whenever its code is disabled or replaced, so this never blocks a retired code. The
+    product's own mirror is not a clash: registering it on that product is how such a code gets its proper record.
+    Returned as an unsaved ProductCode (id None) describing the owner."""
     C = models.ProductCode
     code = normalize(code)
     loose = func.lower(C.code) == code.lower()
     if kind == "qr":
         loose = and_(loose, C.kind != "qr")
-    return (db.query(C).filter(C.is_active.is_(True), or_(C.code == code, loose))
-            .order_by((C.code == code).desc(), C.id).first())
+    row = (db.query(C).filter(C.is_active.is_(True), or_(C.code == code, loose))
+           .order_by((C.code == code).desc(), C.id).first())
+    if row is not None or not code:
+        return row
+    P = models.Product
+    q = db.query(P).filter(P.barcode.isnot(None), func.lower(P.barcode) == code.lower())
+    if product_id is not None:
+        q = q.filter(P.id != product_id)
+    legacy = q.order_by(P.is_active.desc(), P.id).first()
+    if legacy is None:
+        return None
+    return C(product_id=legacy.id, code=legacy.barcode, kind="barcode", batch_id=None)
 
 
 def check(db: Session, code: str, kind: str, product_id: int | None = None) -> dict:
     """Is this code free to add to product_id? {free, same_product, owner, existing}: what the forms show before saving,
     using exactly the rule the save uses."""
-    taken = _clash(db, (code or "").strip(), kind)
+    taken = _clash(db, (code or "").strip(), kind, product_id)
     if taken is None:
         return {"free": True, "same_product": False, "owner": None, "existing": None}
     owner = db.get(models.Product, taken.product_id)
@@ -141,7 +157,7 @@ def check(db: Session, code: str, kind: str, product_id: int | None = None) -> d
 
 def ensure_free(db: Session, code: str, product_id: int | None = None, kind: str = "barcode") -> None:
     code = normalize(code) if kind == "qr" else code
-    taken = _clash(db, code, kind)
+    taken = _clash(db, code, kind, product_id)
     if taken is None:
         return
     owner = db.get(models.Product, taken.product_id)
@@ -304,7 +320,7 @@ def set_primary_barcode(db: Session, product: models.Product, code: str | None, 
     if current is not None:
         disable(db, current, actor_email, actor_id, "Replaced in the product form" if code else "Removed in the product form")
     if code:
-        same = _clash(db, code, "barcode")
+        same = _clash(db, code, "barcode", product.id)   # its own legacy mirror is not a row to promote: register it
         if same is not None and same.product_id == product.id and same.batch_id is None and same.kind == "barcode":
             same.is_primary = True       # one of its own extra barcodes becomes the primary one
             product.barcode = same.code

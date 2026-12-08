@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app import models
 from app.api.dependencies import get_current_user
 from app.db.session import get_db
-from app.services.notifications import current_user_id, destination, notify, serialize, user_pages
+from app.services.notifications import OWN_LINK, current_user_id, destination, notify, return_statuses, serialize, user_pages
 from app.services.returns import require_approver
 from app.utils.pagination import PageParams, envelope, page_params, paginate
 
@@ -32,9 +32,43 @@ def list_notifications(unread_only: bool = False, limit: int = Query(default=30,
     # Re-check the destination when listing: access can change after a notification was stored, and rows
     # written before per-user links existed may point at a page this user cannot open.
     pages = user_pages(db, uid)
+    statuses = return_statuses(db, rows)
     out = [serialize(n, destination(db, uid, pages, n.alert_id, n.return_request_id)
-                     if n.alert_id is not None or n.return_request_id is not None else n.link) for n in rows]
+                     if (n.alert_id is not None or n.return_request_id is not None) and n.kind not in OWN_LINK else n.link, statuses)
+           for n in rows]
     return out if p is None else envelope(out, total, p)
+
+
+class PreferencesIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    email_expiry_alerts: bool
+
+
+def _prefs(db: Session, u: models.User) -> dict:
+    from app.services import email as mailer
+    from app.services.expiry_alerts import RECIPIENT_ROLES
+    eligible = u.role in RECIPIENT_ROLES and "products" in user_pages(db, u.id)
+    return {"email_expiry_alerts": bool(u.email_expiry_alerts) and eligible, "eligible_for_expiry_alerts": eligible,
+            "email": u.email, "smtp_configured": not mailer.missing_settings(mailer.smtp_config())}
+
+
+@router.get("/preferences")
+def get_preferences(db: Session = Depends(get_db), user: dict = Depends(get_current_user)):
+    """The signed-in user's own notification settings (nobody can see or change another user's)."""
+    return _prefs(db, db.get(models.User, current_user_id(db, user)))
+
+
+@router.put("/preferences")
+def set_preferences(body: PreferencesIn, db: Session = Depends(get_db), user: dict = Depends(get_current_user)):
+    u = db.get(models.User, current_user_id(db, user))
+    if body.email_expiry_alerts and not _prefs(db, u)["eligible_for_expiry_alerts"]:
+        raise HTTPException(status_code=403, detail="Expiry alerts go to Owners and Store Managers with the Inventory page")
+    if bool(u.email_expiry_alerts) != body.email_expiry_alerts:
+        u.email_expiry_alerts = body.email_expiry_alerts
+        db.add(models.AuditLog(user_email=u.email, action="NOTIFICATION_PREFERENCES",
+                               details=f"Expiry alerts by email {'on' if body.email_expiry_alerts else 'off'}"))
+        db.commit()
+    return _prefs(db, u)
 
 
 @router.get("/unread-count")
@@ -53,8 +87,9 @@ def mark_read(notification_id: int, db: Session = Depends(get_db), user: dict = 
     if n.read_at is None:
         n.read_at = models.utcnow()
         db.commit()
-    tied = n.alert_id is not None or n.return_request_id is not None
-    return serialize(n, destination(db, uid, user_pages(db, uid), n.alert_id, n.return_request_id) if tied else n.link)
+    tied = (n.alert_id is not None or n.return_request_id is not None) and n.kind not in OWN_LINK
+    return serialize(n, destination(db, uid, user_pages(db, uid), n.alert_id, n.return_request_id) if tied else n.link,
+                     return_statuses(db, [n]))
 
 
 @router.post("/read-all")

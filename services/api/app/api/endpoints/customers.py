@@ -111,7 +111,7 @@ def _can_edit(db: Session, user: dict) -> bool:
 def _profile(db: Session, c: models.Customer, user: dict) -> dict:
     stats = customer_stats(db, [c.id])[c.id]
     editable = _can_edit(db, user)
-    return {"customer": {**contact(c), "credit_limit": float(c.credit_limit or 0)},
+    return {"customer": {**contact(c), "credit_limit": float(c.credit_limit or 0), "credit_days": c.credit_days},
             "summary": {**stats, **account_summary(db, c.id)},
             "returns": return_history(db, c.id),
             "can": {"edit": editable, "edit_credit_limit": editable and user.get("role") != "Cashier"}}
@@ -131,9 +131,9 @@ def customer_profile(customer_id: int, db: Session = Depends(get_db),
 @router.post("/api/customers")
 def create_customer(body: CustomerCreate, db: Session = Depends(get_db), user: dict = Depends(require_page("customers"))):
     data = body.model_dump()
-    if user.get("role") == "Cashier" and data.get("credit_limit"):
+    if user.get("role") == "Cashier" and (data.get("credit_limit") or data.get("credit_days", 30) != 30):
         raise HTTPException(status_code=403, detail=CREDIT_LOCKED)
-    c = models.Customer(credit_limit=data.pop("credit_limit"))
+    c = models.Customer(credit_limit=data.pop("credit_limit"), credit_days=data.pop("credit_days", 30))
     apply_changes(db, c, data, creating=True)
     db.add(c)
     try:
@@ -158,10 +158,16 @@ def edit_customer(customer_id: int, body: CustomerUpdate, db: Session = Depends(
     changes = body.model_dump(exclude_unset=True)
     if changes.get("credit_limit", 0) is None:
         changes.pop("credit_limit")
+    if changes.get("credit_days", 0) is None:
+        changes.pop("credit_days")
     if "credit_limit" in changes and user.get("role") == "Cashier":
         if changes["credit_limit"] != (c.credit_limit or 0):
             raise HTTPException(status_code=403, detail=CREDIT_LOCKED)
         changes.pop("credit_limit")
+    if "credit_days" in changes and user.get("role") == "Cashier":
+        if changes["credit_days"] != c.credit_days:
+            raise HTTPException(status_code=403, detail=CREDIT_LOCKED)
+        changes.pop("credit_days")
     changed = apply_changes(db, c, changes)
     if changed:
         try:

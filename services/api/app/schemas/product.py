@@ -15,6 +15,10 @@ class OpeningStockIn(BaseModel):
     batch_number: Optional[str] = Field(default=None, max_length=40)
     manufactured_on: Optional[date] = None
     expires_on: Optional[date] = None
+    # where the delivery goes: the Godown (stored, not for sale until moved to the Store) or straight onto the Store floor
+    location: Literal["store", "godown"] = "store"
+    # what the shop paid per unit for this delivery; when left out, the purchase cost entered for the product is used
+    unit_cost: Optional[Decimal] = Field(default=None, ge=0, max_digits=10, decimal_places=2)
 
     @model_validator(mode="after")
     def _dates(self):

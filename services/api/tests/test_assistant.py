@@ -65,7 +65,9 @@ def test_each_role_gets_exactly_what_its_pages_allow(books, db, login):
     assert offered(db, "manager") == everything - FINANCE - {"get_users_and_roles"}
     # Accountant (Customers + Accounts pages): sales, finance, bills, customers; no stock, complaints, alerts or returns
     assert offered(db, "accountant") == ({"get_business_overview", "search_bills", "search_customers", "get_customer_history",
-                                          "get_my_notifications", "get_product_sales"} | SALES | FINANCE)
+                                          "get_my_notifications", "get_product_sales"} | SALES | FINANCE
+                                         # suppliers, Damage & Loss, Godown / Store: the Accountant reads them (as the API allows)
+                                         | {"get_vendors_and_purchases", "get_damage_and_loss", "get_godown_and_store"})
     # Cashier (Billing, Returns, Products, Customers): catalogue, bills, customers, own returns; no sales totals or analysis
     assert offered(db, "cashier") == {"get_business_overview", "search_products", "search_bills", "search_customers",
                                       "get_customer_history", "get_returns", "get_my_notifications", "get_stock_movements",
@@ -190,7 +192,9 @@ def test_complaints_returns_alerts_notifications_and_staff(books, db, login):
     assert al["items"][0]["why"]["rule"] == "Cashier Product Return Request" and al["items"][0]["return_request"]["status"] == "pending_approval"
     assert "no low-stock alerts" in al["note"]
     notes, _ = run(db, "manager", "get_my_notifications", {"unread_only": True})
-    assert notes["unread"] == s["manager"].get("/api/notifications/unread-count").json()["count"] == len(notes["items"]) == 1
+    # the return request alert, plus the two complaints the Owner logged (complaints go to Owner / Store Manager)
+    assert notes["unread"] == s["manager"].get("/api/notifications/unread-count").json()["count"] == len(notes["items"]) == 3
+    assert sorted(n["kind"] for n in notes["items"]) == ["alert", "complaint", "complaint"]
 
     # approve and pay the refund: the refund appears in the returns lookup on the day it was paid
     assert s["manager"].post(f"/api/returns/{rid}/approve", json={}).status_code == 200
@@ -311,7 +315,8 @@ def test_info_greeting_and_suggestions_follow_role_and_page(books, db, login):
     assert cash["suggestions"][0] == "How many bills were generated today?" and len(cash["suggestions"]) == 6
     acc = books["acc"].get("/api/ai/assistant/info?page=accounts").json()
     assert acc["suggestions"][:2] == ["What is our net profit this month?", "Which expense category costs the most this month?"]
-    assert {a["key"] for a in acc["areas"]} == {"overview", "sales", "finance", "bills", "customers", "notifications"}
+    assert {a["key"] for a in acc["areas"]} == {"overview", "sales", "finance", "bills", "customers", "notifications",
+                                                "vendors", "damage", "locations"}
     assert acc["calendar"]["today"]["date_from"] == TODAY.isoformat()
     assert books["owner"].get("/api/ai/assistant/info?page=nowhere").status_code == 422
     assert books["owner"].post("/api/ai/assistant/ask", json={"question": "hi there", "page": "nowhere"}).status_code == 422

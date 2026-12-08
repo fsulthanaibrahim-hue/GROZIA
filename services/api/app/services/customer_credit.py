@@ -2,9 +2,10 @@
 
 Every figure is calculated from the bills and refunds in the database:
 
-  amount paid   = what was collected for the bill. GROZIA creates a bill only after the cashier confirms cash, card or
-                  UPI payment, so a bill with payment_status 'paid' was paid in full (cash handed over beyond the total
-                  is change, never extra payment). Any other status has no payment recorded.
+  amount paid   = what was collected for the bill: the part paid at the till (cash, card or UPI; cash handed over beyond
+                  the total is change, never extra payment) plus the customer's receipts later allocated to the part sold
+                  on account (bills.credit_amount, app.services.customer_accounts). payment_status 'paid' means the
+                  sale was completed (not cancelled), whether or not part of it is still on account.
   balance       = bill amount - amount paid (never below zero). A cancelled bill owes nothing (balance 0): it was
                   voided and paid back the same day.
   status        = Paid (balance 0) · Partial (something paid, balance left) · Unpaid (nothing paid).
@@ -25,7 +26,10 @@ from app import models
 B, C, R = models.Bill, models.Customer, models.ReturnRequest
 
 
-PAID = case((B.payment_status == "paid", B.total), else_=literal(0))   # amount collected for the bill
+from app.services.customer_accounts import ALLOCATED  # noqa: E402  receipts allocated to the bill
+
+# amount collected for the bill: what was paid at the till plus receipts later allocated to it
+PAID = case((B.payment_status == "paid", B.total - B.credit_amount + ALLOCATED), else_=literal(0))
 
 
 BALANCE = case((B.payment_status == "cancelled", literal(0)), else_=B.total - PAID)

@@ -22,7 +22,7 @@ def product(owner, **kw):
 
 
 def receive(owner, pid, qty, **kw):
-    r = owner.post(f"/api/inventory/products/{pid}/stock", json={"kind": "received", "quantity": qty, **kw})
+    r = owner.post(f"/api/inventory/products/{pid}/stock", json={"kind": "received", "quantity": qty, "unit_cost": "10", **kw})
     assert r.status_code == 200, r.text
     return r.json()
 
@@ -129,7 +129,7 @@ def test_batch_codes_identify_the_exact_batch(owner, db):
     r = owner.get("/api/codes/lookup", params={"code": "8901234567890"}).json()           # the product code never picks a batch
     assert r["match"] == "product" and r["batch"] is None
     assert owner.get("/api/codes/lookup", params={"code": b2["batch_ref"]}).json()["batch"]["id"] == b2["id"]
-    bad = owner.post(f"/api/inventory/products/{p['id']}/stock", json={"kind": "received", "quantity": 5, "manufactured_on": str(TODAY),
+    bad = owner.post(f"/api/inventory/products/{p['id']}/stock", json={"kind": "received", "unit_cost": 10, "quantity": 5, "manufactured_on": str(TODAY),
                                                                        "expires_on": str(TODAY - timedelta(days=1))})
     assert bad.status_code == 422
 
@@ -208,3 +208,37 @@ def test_code_permissions(owner, login, db):
     assert cashier.post(f"/api/product-codes/{cid}/disable", json={"reason": "Trying"}).status_code == 403
     assert manager.post(f"/api/products/{p['id']}/codes", json={"kind": "qr", "generate": True}).status_code == 201
     assert Decimal(1)  # noqa: B015 - keeps the Decimal import meaningful for readers of the money checks above
+
+
+def test_a_barcode_held_only_in_the_legacy_mirror_is_taken(owner, db):
+    """A product saved outside the codes service has its barcode only in products.barcode (no product_codes row). The
+    till still sells that product when the code is scanned (resolve), so the duplicate check must treat the code as
+    taken by it - and must not block that same product from getting the code properly registered."""
+    legacy = models.Product(name="Old Import Tea", category="Beverages", price=Decimal("120"), barcode="8901234500002")
+    db.add(legacy)
+    db.commit()
+    assert codes.resolve(db, "8901234500002")[0].id == legacy.id               # the till sells it
+
+    other = product(owner, name="New Tea")
+    chk = owner.get("/api/product-codes/check", params={"code": "8901234500002", "kind": "barcode", "product_id": other["id"]})
+    assert chk.status_code == 200 and chk.json()["free"] is False, chk.text
+    assert chk.json()["owner"]["id"] == legacy.id and chk.json()["same_product"] is False
+    # ignoring capitals, and for a QR code with the same text, as with registered barcodes
+    assert owner.get("/api/product-codes/check", params={"code": "8901234500002", "kind": "qr"}).json()["free"] is False
+
+    r = owner.post(f"/api/products/{other['id']}/codes", json={"kind": "barcode", "code": "8901234500002"})
+    assert r.status_code == 409 and "Old Import Tea" in r.json()["detail"], r.text
+    r = owner.post("/api/products", json={"name": "Copy Tea", "category": "Beverages", "price": 99, "barcode": "8901234500002"})
+    assert r.status_code == 409, r.text
+    db.expire_all()
+    assert db.query(models.ProductCode).filter(models.ProductCode.code == "8901234500002").count() == 0   # nothing saved
+
+    # its own product may register it: that creates the missing product_codes record
+    own = owner.get("/api/product-codes/check", params={"code": "8901234500002", "kind": "barcode", "product_id": legacy.id})
+    assert own.json()["free"] is True, own.text
+    r = owner.post(f"/api/products/{legacy.id}/codes", json={"kind": "barcode", "code": "8901234500002", "primary": True})
+    assert r.status_code == 201, r.text
+    db.expire_all()
+    rows = db.query(models.ProductCode).filter(models.ProductCode.code == "8901234500002").all()
+    assert [(c.product_id, c.is_active, c.is_primary) for c in rows] == [(legacy.id, True, True)]
+

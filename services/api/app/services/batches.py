@@ -290,3 +290,88 @@ def unbatched_units(db: Session, product: models.Product) -> int:
     in_batches = (db.query(func.coalesce(func.sum(B.remaining_quantity), 0))
                   .filter(B.product_id == product.id, B.location_id == models.STORE_ID).scalar())
     return max(0, (product.stock_quantity or 0) - int(in_batches))
+
+
+# ------------------------------------------------------------------------------------- purchase cost of a batch
+
+def lineage(db: Session, batch: models.StockBatch) -> list[models.StockBatch]:
+    """The same purchase lot at every location: the batch it was moved from (source_batch_id, up to the original
+    delivery) and every batch moved out of those. They share one purchase cost."""
+    B = models.StockBatch
+    root = batch
+    seen = {root.id}
+    while root.source_batch_id is not None and root.source_batch_id not in seen:
+        root = db.get(B, root.source_batch_id)
+        seen.add(root.id)
+    group, frontier = [root], [root.id]
+    while frontier:
+        kids = db.query(B).filter(B.source_batch_id.in_(frontier)).all()
+        kids = [k for k in kids if k.id not in {g.id for g in group}]
+        group += kids
+        frontier = [k.id for k in kids]
+    return group
+
+
+def set_cost(db: Session, batch_id: int, unit_cost, reason: str, actor_email: str, actor_id: int | None) -> dict:
+    """Record (or correct) what the shop paid per unit for a batch. Applied to the whole purchase lot (lineage) that
+    has the same recorded cost, never to batches with a different cost. Refused for a batch whose cost is on a posted
+    supplier invoice (correct the invoice instead). The ledger is never rewritten: for the original delivery a separate,
+    labelled adjustment (Dr/Cr Inventory, Cr/Dr Goods Received Not Invoiced) is posted today for the difference, as
+    goods_received would have posted at the time. The caller commits."""
+    from app.services import audit, ledger
+    B, IL, PI = models.StockBatch, models.PurchaseInvoiceLine, models.PurchaseInvoice
+    batch = db.query(B).filter(B.id == batch_id).with_for_update().first()
+    if batch is None:
+        raise HTTPException(status_code=404, detail="Batch not found")
+    new = ledger.money(unit_cost)
+    old = batch.unit_cost
+    group = [b for b in lineage(db, batch) if b.unit_cost == old or (b.unit_cost is None and old is None)]
+    ids = [b.id for b in group]
+    invoiced = (db.query(PI.invoice_number, IL.unit_cost).join(PI, PI.id == IL.invoice_id)
+                .filter(IL.batch_id.in_(ids), PI.status != "cancelled").first())
+    if invoiced is not None:
+        raise HTTPException(status_code=409, detail=f"This batch is on supplier invoice {invoiced[0]} at ₹{invoiced[1]} per unit. "
+                                                    "Its cost comes from that invoice: correct the invoice instead.")
+    if old is not None and ledger.money(old) == new:
+        raise HTTPException(status_code=409, detail=f"The purchase cost is already ₹{new}")
+    rep = db.query(models.DamageRecovery.damage_id).filter(models.DamageRecovery.batch_id.in_(ids)).first()
+    if rep is not None:
+        raise HTTPException(status_code=409, detail=f"This batch is a vendor's replacement for damaged stock DMG-{rep[0]:05d}: "
+                                                    "its cost is the damaged units' cost and cannot be changed here")
+    product = db.get(models.Product, batch.product_id)
+    now, entries = models.utcnow(), []
+    for b in group:
+        db.query(B).filter(B.id == b.id).with_for_update().first()
+        b.unit_cost, b.updated_at, b.updated_by = new, now, actor_id
+    db.flush()
+    for b in group:  # only the original delivery of the lot was posted (or skipped for want of a cost) as goods received
+        mv = db.get(models.StockMovement, b.movement_id) if b.movement_id else None
+        if b.source_batch_id is not None or mv is None or mv.movement_type != "received" or mv.quantity_change <= 0:
+            continue
+        diff = ledger.money((new - (old or 0)) * mv.quantity_change)
+        if diff == 0:
+            continue
+        n = db.query(models.JournalEntry.id).filter(models.JournalEntry.source_key.like(f"batch:{b.id}:cost:%")).count() + 1
+        up = diff > 0
+        e = ledger.post(db, entry_date=finance.today_ist(), source_type="batch_cost", source_id=b.id,
+                        description=f"Purchase cost {'recorded' if old is None else 'corrected'} for {product.name} batch {b.batch_number}: "
+                                    f"{'none' if old is None else f'₹{old}'} → ₹{new} × {mv.quantity_change}",
+                        lines=[("inventory", diff if up else 0, 0 if up else -diff, f"Batch {b.batch_number}"),
+                               ("grni", 0 if up else -diff, diff if up else 0, reason)],
+                        source_key=f"batch:{b.id}:cost:{n}", actor_id=actor_id)
+        if e is not None:
+            entries.append(f"JE-{e.id:06d}")
+    from app.services import damage   # damaged units of this lot already written off (or waiting for this cost)
+    entries += damage.catch_up_cost(db, ids, old, new, actor_id)
+    pending_damage = damage.refresh_pending_costs(db, batch_ids=ids)   # reports waiting for approval now see this cost
+    from app.services import costing   # units of this lot already sold (and refunded) at an unknown or different cost
+    entries += costing.catch_up_sales(db, ids, actor_id)
+    audit.record(db, actor_email, "BATCH_COST_SET" if old is None else "BATCH_COST_CORRECTED", module="inventory",
+                 entity_type="stock_batch", entity_id=batch.id, reason=reason,
+                 details=f"#{product.id} {product.name} batch {batch.batch_number}: purchase cost {'not recorded' if old is None else f'₹{old}'} "
+                         f"-> ₹{new} (batches {', '.join(map(str, ids))})" + (f"; ledger {', '.join(entries)}" if entries else "")
+                         + (f"; pending damage {', '.join(f'DMG-{d:05d}' for d in pending_damage)} now valued at this cost" if pending_damage else ""),
+                 old={"unit_cost": None if old is None else str(old), "batch_ids": ids},
+                 new={"unit_cost": str(new), "batch_ids": ids, "journal_entries": entries, "pending_damage_reports": pending_damage})
+    return {"batch_id": batch.id, "unit_cost": float(new), "previous_cost": None if old is None else float(old), "updated_batches": ids,
+            "journal_entries": entries, "pending_damage_reports": pending_damage, "updated_at": now.isoformat()}

@@ -7,7 +7,8 @@ from app.models.common import utcnow
 
 class CashierShift(Base):
     """One cashier's time at the till. The closing figures are a snapshot taken at clock-out and never edited after:
-    expected cash = opening cash + cash collected on the shift's bills - cash refunds the cashier paid out in the shift.
+    expected cash = opening cash + cash kept on the shift's bills + cash paid towards customer accounts at the till
+    - cash refunds paid out of the shift's drawer.
     Card and UPI are recorded separately and are never counted as cash in the drawer."""
     __tablename__ = "cashier_shifts"
     __table_args__ = (
@@ -36,5 +37,6 @@ class CashierShift(Base):
     upi_sales = Column(Numeric(12, 2), nullable=True)
     card_sales = Column(Numeric(12, 2), nullable=True)
     cash_refunds = Column(Numeric(12, 2), nullable=True)
+    cash_receipts = Column(Numeric(12, 2), nullable=True)    # cash paid towards customer accounts at the till
     expected_cash = Column(Numeric(12, 2), nullable=True)
     cash_difference = Column(Numeric(12, 2), nullable=True)   # closing - expected: negative = short, positive = excess

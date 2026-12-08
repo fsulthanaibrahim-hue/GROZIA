@@ -28,6 +28,8 @@ def product(owner, name="Atta 5kg", reorder_level=5):
 
 
 def entry(client, pid, **kw):
+    if kw.get("kind") == "received":
+        kw.setdefault("unit_cost", "10")  # goods received always carry a purchase cost
     r = client.post(f"/api/inventory/products/{pid}/stock", json=kw)
     assert r.status_code == 200, r.text
     return r.json()
@@ -171,11 +173,11 @@ def test_requests_and_dispatch_check_the_source_stock(owner, manager, db):
     assert stock(db, pid) == (4, 35)                                     # nothing moved
     assert manager.post(f"/api/transfers/{t['id']}/dispatch", json={"items": [{"product_id": pid, "quantity": 35}]}).status_code == 200
     assert stock(db, pid) == (4, 0)
-    # never-counted Store stock: the transfer is refused until it is counted
+    # a new product with no Store history at all may be requested (the Store starts at 0); one sold while uncounted
+    # must be counted first (test_inventory_locations.test_new_product_received_into_the_godown_can_be_moved_to_the_store)
     fresh = product(owner, "Sugar 1kg")
     entry(owner, fresh, kind="received", quantity=10, location="godown")
-    r = request(manager, fresh, 5)
-    assert r.status_code == 409 and "Store stock was never counted" in r.json()["detail"]
+    assert request(manager, fresh, 5).status_code == 201
 
 
 def test_expired_godown_batches_are_never_transferred(owner, manager, db):
@@ -216,15 +218,23 @@ def test_store_to_godown_and_billing_sells_store_stock_only(owner, manager, logi
     assert stock(db, pid) == (8, 56)
 
 
-def test_permissions_cashier_and_accountant_are_refused(owner, manager, login):
+def test_permissions_cashier_refused_accountant_reads_only(owner, manager, login):
     pid = setup_atta(owner)
     t = request(manager, pid, 5).json()
+    clients = {}
     for who in ("cashier", "accountant"):
-        c = login(who)
-        assert c.get("/api/transfers").status_code == 403
+        c = clients[who] = login(who)
+        # an Accountant may read the records (valuation / audit); a Cashier may not
+        assert c.get("/api/transfers").status_code == (200 if who == "accountant" else 403)
+        assert c.get(f"/api/transfers/{t['id']}").status_code == (200 if who == "accountant" else 403)
         assert request(c, pid, 5).status_code == 403
-        assert c.post(f"/api/transfers/{t['id']}/approve", json={}).status_code == 403
+        for step, body in (("approve", {}), ("reject", {"reason": "No reason"}), ("dispatch", {}), ("cancel", {"reason": "No reason"}),
+                           ("receive", {"items": [{"product_id": pid, "received": 5}]})):
+            assert c.post(f"/api/transfers/{t['id']}/{step}", json=body).status_code == 403, (who, step)
         assert c.get("/api/dashboard/operations").status_code == 403
+    acc = clients["accountant"].get(f"/api/transfers/{t['id']}").json()
+    assert acc["can"] == {"approve": False, "dispatch": False, "receive": False, "cancel": False}
+    assert clients["accountant"].get("/api/transfers").json()["can_request"] is False
     assert manager.get("/api/transfers", params={"status": "open"}).json()["counts"]["pending_approval"] == 1
 
 

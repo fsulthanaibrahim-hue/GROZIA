@@ -205,13 +205,13 @@ def test_stock_entries_and_validation(db, login):
     db.commit()
     mgr = login("manager")
     url = f"/api/inventory/products/{milk.id}/stock"
-    assert mgr.post(url, json={"kind": "received", "quantity": 5}).status_code == 409  # count it first
+    assert mgr.post(url, json={"kind": "received", "unit_cost": 10, "quantity": 5}).status_code == 409  # count it first
     r = mgr.post(url, json={"kind": "count", "quantity": 20})
     assert r.status_code == 200 and r.json()["stock_quantity"] == 20
     assert mgr.post(url, json={"kind": "count", "quantity": 18}).status_code == 422  # recount that differs needs a reason
     rid = str(uuid.uuid4())
     for _ in range(2):  # a double-click is saved once
-        r = mgr.post(url, json={"kind": "received", "quantity": 12, "reference": "INV-77", "client_request_id": rid})
+        r = mgr.post(url, json={"kind": "received", "unit_cost": 10, "quantity": 12, "reference": "INV-77", "client_request_id": rid})
     assert r.json()["stock_quantity"] == 32 and r.json()["replayed"] is True
     assert mgr.post(url, json={"kind": "adjustment", "quantity": -2}).status_code == 422  # reason required
     assert mgr.post(url, json={"kind": "adjustment", "quantity": -40, "reason": "Expired"}).status_code == 409  # below zero

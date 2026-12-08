@@ -50,7 +50,8 @@ def test_database_outage_returns_503_not_500(app, client):
     app.dependency_overrides[get_db] = broken_db
     r = client.post("/api/login", json={"email": "owner@test.local", "password": "x"})
     assert r.status_code == 503
-    assert r.json() == {"detail": "Database is unavailable. Please try again shortly."}
+    assert r.json()["detail"].startswith("Database is unavailable. Please try again shortly.")
+    assert "Docker Desktop" in r.json()["detail"] and "connection refused" not in r.text   # the cause, never internals
 
 
 def test_protected_endpoint_requires_login(client):

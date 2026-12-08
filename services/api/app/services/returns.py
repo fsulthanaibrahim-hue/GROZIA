@@ -34,6 +34,8 @@ from app.services.alerts import APPROVER_ROLES, alert_recipients
 from app.services.billing import allocate_bill_discount, bill_number, money
 from app.services.customers import contact
 from app.services.notifications import current_user_id, notify
+from app.services import email as mailer
+from app.services import return_emails
 
 OPEN = ("pending_approval", "awaiting_information")
 
@@ -160,6 +162,10 @@ def serialize(db: Session, r: models.ReturnRequest, viewer: dict | None = None, 
             "cancel": (approver and r.status in CANCELLABLE) or (mine and r.status in OPEN),  # cashiers: before a decision
             "edit_customer": can_edit_return_customer(db, viewer, viewer_id),
         }
+        # the customer's emails about this return: what was sent, when, and why not (staff who handle returns retry)
+        data["customer_email"] = return_emails.recipient_for(r)
+        data["emails"] = return_emails.serialize(db, r, can_retry=data["can"]["edit_customer"])
+        data["email_setup"] = mailer.public_status()
     return data
 
 
@@ -227,6 +233,8 @@ def _decide(db: Session, user: dict, request_id: int, action: str, remarks: str 
         r.decided_by, r.decided_at = uid, now
     r.decision_remarks = remarks or r.decision_remarks
     r.updated_at = now
+    if action in ("approved", "rejected"):  # the customer's email, recorded with the decision; sent after the commit
+        return_emails.queue(db, r, action)
     log_action(db, r, user, uid, action, prev, remarks)
 
     label = {"approved": "approved", "rejected": "rejected", "info_requested": "needs more information"}[action]

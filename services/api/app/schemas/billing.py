@@ -1,4 +1,5 @@
 """Checkout and bill printing bodies."""
+from datetime import date
 from decimal import Decimal
 from typing import Literal, Optional
 from uuid import UUID
@@ -18,6 +19,17 @@ class BillItemIn(BaseModel):
     @classmethod
     def _discount(cls, v):
         return check_discount(v, "Item discount")
+
+
+class QuoteIn(BaseModel):
+    """A cart to price (POST /api/billing/quote): the same lines and bill discount as a checkout, nothing saved."""
+    items: list[BillItemIn] = Field(min_length=1, max_length=300)
+    bill_discount: Decimal = Field(default=Decimal("0"), ge=0, max_digits=12, decimal_places=2)
+
+    @field_validator("bill_discount", mode="before")
+    @classmethod
+    def _bill_discount(cls, v):
+        return check_discount(v, "Bill discount")
 
 
 class PrintBillIn(BaseModel):
@@ -55,6 +67,9 @@ class CheckoutIn(BaseModel):
         return check_mobile(v)
 
     customer_name: str = Field(min_length=1, max_length=200)
+    # The customer selected at the till; must be the customer with customer_phone. Without it the customer is found
+    # by mobile number or created (the quick path for a walk-in).
+    customer_id: Optional[int] = Field(default=None, ge=1)
     items: list[BillItemIn] = Field(min_length=1, max_length=300)
     bill_discount: Decimal = Field(default=Decimal("0"), ge=0, max_digits=12, decimal_places=2)
 
@@ -63,7 +78,11 @@ class CheckoutIn(BaseModel):
     def _bill_discount(cls, v):
         return check_discount(v, "Bill discount")
 
-    payment_method: Literal["cash", "card", "upi"] = "cash"
+    # "credit": the whole bill goes on the customer's account (nothing collected now).
+    payment_method: Literal["cash", "card", "upi", "credit"] = "cash"
+    # Part of the bill put on the customer's account; the rest is paid now by payment_method / payments.
+    credit_amount: Decimal = Field(default=Decimal("0"), ge=0, max_digits=12, decimal_places=2)
+    due_date: Optional[date] = None  # for the part on account; default: today + the customer's credit days
     # Idempotency key from the till: resubmitting the same id returns the original bill.
     client_txn_id: Optional[UUID] = None
     # Cash only: amount handed over by the customer (must cover the total).
@@ -122,3 +141,5 @@ class ShiftCloseIn(BaseModel):
 
     closing_cash: Decimal = Field(ge=0, le=Decimal("10000000"), max_digits=12, decimal_places=2)
     note: Optional[str] = Field(default=None, max_length=500)
+    # the expected cash shown while counting; if the figures moved since, the close is refused (409) so it can be re-checked
+    expected_cash: Optional[Decimal] = Field(default=None, ge=0, max_digits=12, decimal_places=2)

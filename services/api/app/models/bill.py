@@ -1,5 +1,5 @@
 """Bills made at the till and their lines."""
-from sqlalchemy import CheckConstraint, Column, DateTime, ForeignKey, Index, Integer, Numeric, String, UniqueConstraint, Uuid
+from sqlalchemy import CheckConstraint, Column, Date, DateTime, ForeignKey, Index, Integer, Numeric, String, UniqueConstraint, Uuid, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import relationship
 
@@ -15,11 +15,15 @@ class Bill(Base):
         CheckConstraint("subtotal >= 0 AND bill_discount >= 0 AND discount_total >= 0 AND total >= 0",
                         name="ck_bills_amounts_not_negative"),
         CheckConstraint("discount_total <= subtotal", name="ck_bills_discount_within_subtotal"),
-        CheckConstraint("payment_method IN ('cash', 'card', 'upi', 'split')", name="ck_bills_payment_method"),
+        CheckConstraint("payment_method IN ('cash', 'card', 'upi', 'split', 'credit')", name="ck_bills_payment_method"),
+        # the part taken on the customer's account (migration 0033): never more than the bill, always with a due date
+        CheckConstraint("credit_amount >= 0 AND credit_amount <= total", name="ck_bills_credit_amount"),
+        CheckConstraint("credit_amount = 0 OR due_date IS NOT NULL", name="ck_bills_credit_due"),
         # a cancelled bill always says who cancelled it, when and why
         CheckConstraint("payment_status <> 'cancelled' OR (cancelled_at IS NOT NULL AND cancelled_by IS NOT NULL "
                         "AND cancel_reason IS NOT NULL)", name="ck_bills_cancellation"),
         Index("ix_bills_shift", "shift_id"),
+        Index("ix_bills_open_credit", "customer_id", postgresql_where=text("credit_amount > 0")),
     )
     id = Column(Integer, primary_key=True, index=True)
     customer_id = Column(Integer, ForeignKey("customers.id"), nullable=False, index=True)
@@ -46,6 +50,10 @@ class Bill(Base):
     cancelled_at = Column(DateTime(timezone=True), nullable=True)
     cancelled_by = Column(Integer, ForeignKey("users.id"), nullable=True)
     cancel_reason = Column(String(500), nullable=True)
+    # Credit sale: the part of the total the customer took on account (0 = paid in full at the till) and when it is due.
+    # What is still owed = credit_amount - receipts allocated to the bill (app.services.customer_accounts).
+    credit_amount = Column(Numeric(12, 2), nullable=False, default=0, server_default="0")
+    due_date = Column(Date, nullable=True)
 
     customer = relationship("Customer")
     items = relationship("BillItem", back_populates="bill", cascade="all, delete-orphan", order_by="BillItem.id")
@@ -107,7 +115,8 @@ class BillItem(Base):
     __table_args__ = (CheckConstraint("returned_quantity >= 0 AND returned_quantity <= quantity",
                                       name="ck_bill_items_returned_quantity"),
                       CheckConstraint("discount >= 0 AND discount <= unit_price * quantity AND line_total >= 0",
-                                      name="ck_bill_items_discount"))
+                                      name="ck_bill_items_discount"),
+                      CheckConstraint("cost_total IS NULL OR cost_total >= 0", name="ck_bill_items_cost_total"))
     id = Column(Integer, primary_key=True, index=True)
     bill_id = Column(Integer, ForeignKey("bills.id", ondelete="CASCADE"), nullable=False, index=True)
     product_id = Column(Integer, ForeignKey("products.id"), nullable=True)
@@ -120,8 +129,11 @@ class BillItem(Base):
     # its share of the bill discount. NULL when the product had no GST rate.
     gst_rate = Column(Numeric(5, 2), nullable=True)
     tax_amount = Column(Numeric(12, 2), nullable=True)
-    # Purchase cost per unit at the time of sale (snapshot of products.cost_price). NULL = cost unknown.
+    # Cost of goods sold (app.services.costing): the purchase cost of the units this line actually took - each batch at
+    # its own cost, units in no batch at the product's cost. cost_total is exact; unit_cost is the per-unit average (for
+    # display). Lines sold before 0036 have only unit_cost (a snapshot of products.cost_price). NULL = cost unknown.
     unit_cost = Column(Numeric(10, 2), nullable=True)
+    cost_total = Column(Numeric(12, 2), nullable=True)
     # The batch the cashier scanned (a batch code): the sale takes these units from exactly that batch. NULL: first
     # expiry first out. The batches actually used are in batch_allocations either way.
     batch_id = Column(Integer, ForeignKey("stock_batches.id"), nullable=True)

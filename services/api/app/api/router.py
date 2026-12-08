@@ -15,12 +15,14 @@ from app.api.endpoints import (
     cashier,
     codes,
     complaints,
+    customer_accounts,
     customers,
     dashboard,
     health,
     image_check,
     inventory,
     inventory_insights,
+    inventory_views,
     ledger,
     notifications,
     owner_admin,
@@ -35,5 +37,5 @@ from app.api.endpoints import (
 )
 
 api_router = APIRouter()
-for module in (customers, codes, billing, accounts, ledger, vendors, purchases, alerts, returns, cashier, shifts, staff, owner_admin, image_check, notifications, ai, ai_inventory, ai_finance, ai_assistant, inventory, batches, transfers, inventory_insights, health, users, auth, products, complaints, dashboard):
+for module in (customers, customer_accounts, codes, billing, accounts, ledger, vendors, purchases, alerts, returns, cashier, shifts, staff, owner_admin, image_check, notifications, ai, ai_inventory, ai_finance, ai_assistant, inventory_views, inventory, batches, transfers, inventory_insights, health, users, auth, products, complaints, dashboard):
     api_router.include_router(module.router)

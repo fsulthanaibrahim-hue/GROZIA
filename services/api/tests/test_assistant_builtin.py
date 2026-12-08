@@ -63,7 +63,9 @@ def test_stock_follow_ups_and_fallbacks(books, no_key, db):
     _, unknown = ask(owner, "What about Pizza?", conv)
     assert "couldn't find that product" in unknown
     _, odd = ask(owner, "xyz qwerty", conv)
-    assert odd.startswith("I'm not sure I understood that. I can answer questions like these:")
+    # the fallback says plainly that full AI chat is off (no key) and then lists questions it can answer
+    assert odd.startswith("I'm not sure I understood that. Full AI conversation is off until an AI key is configured")
+    assert "I can answer questions like these:\n- " in odd
     stored = db.query(models.AIMessage).filter_by(conversation_id=conv, role="assistant").all()
     assert len(stored) == 6 and {m.model for m in stored} == {"grozia-builtin"} and not any(".env" in m.content for m in stored)
 

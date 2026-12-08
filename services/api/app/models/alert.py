@@ -10,6 +10,7 @@ from sqlalchemy import (
     String,
     func,
     text,
+    UniqueConstraint,
     true,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -18,6 +19,7 @@ from app.db.base import Base
 from app.models.common import _in, utcnow
 
 ALERT_PRIORITIES = ("low", "normal", "high", "urgent")
+EXPIRY_LEVELS = ("expiry_2_days", "expiry_1_day", "expires_today", "expired")
 
 
 ACTION_TYPES = ("submitted", "approved", "rejected", "info_requested", "info_provided", "resolved", "cancelled")
@@ -48,6 +50,10 @@ class Alert(Base):
         CheckConstraint(_in("priority", ALERT_PRIORITIES), name="ck_alerts_priority"),
         CheckConstraint("status IN ('pending_action', 'awaiting_information', 'resolved')", name="ck_alerts_status"),
         Index("ix_alerts_entity", "entity_type", "entity_id"),
+        Index("ix_alerts_type_level", "alert_type", "alert_level"),
+        UniqueConstraint("dedupe_key", name="uq_alerts_dedupe_key"),
+        CheckConstraint("alert_level IS NULL OR alert_level IN ('expiry_2_days', 'expiry_1_day', 'expires_today', 'expired')",
+                        name="ck_alerts_level"),
     )
     id = Column(Integer, primary_key=True)
     rule_id = Column(Integer, ForeignKey("alert_rules.id"), nullable=True)
@@ -63,6 +69,50 @@ class Alert(Base):
     created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
     created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow, index=True)
     resolved_at = Column(DateTime(timezone=True), nullable=True)
+    # system alerts raised by a scheduled scan (expiry): one per batch + location + level + expiry date
+    dedupe_key = Column(String(160), nullable=True)
+    location_id = Column(Integer, ForeignKey("stock_locations.id"), nullable=True)
+    alert_level = Column(String(20), nullable=True)
+    details = Column(JSONB, nullable=True)
+
+
+class AlertEmail(Base):
+    """An alert emailed to one recipient (at most once: unique per alert and user)."""
+    __tablename__ = "alert_emails"
+    __table_args__ = (
+        UniqueConstraint("alert_id", "user_id", name="uq_alert_emails_alert_user"),
+        CheckConstraint("status IN ('queued', 'sending', 'sent', 'failed', 'skipped')", name="ck_alert_emails_status"),
+    )
+    id = Column(Integer, primary_key=True)
+    alert_id = Column(Integer, ForeignKey("alerts.id", ondelete="CASCADE"), nullable=False)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    recipient = Column(String(254), nullable=False)
+    status = Column(String(10), nullable=False, default="queued", server_default="queued")
+    attempts = Column(Integer, nullable=False, default=0, server_default="0")
+    message_id = Column(String(255), nullable=True)
+    last_error = Column(String(500), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow, server_default=func.now())
+    sent_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class JobRun(Base):
+    """One run of a background job (Celery Beat, a worker, or started by hand), with its result."""
+    __tablename__ = "job_runs"
+    __table_args__ = (
+        CheckConstraint("trigger IN ('beat', 'manual', 'worker')", name="ck_job_runs_trigger"),
+        CheckConstraint("status IN ('running', 'succeeded', 'failed')", name="ck_job_runs_status"),
+        Index("ix_job_runs_job_started", "job", "started_at"),
+    )
+    id = Column(Integer, primary_key=True)
+    job = Column(String(60), nullable=False)
+    trigger = Column(String(10), nullable=False)
+    task_id = Column(String(80), nullable=True)
+    started_at = Column(DateTime(timezone=True), nullable=False, default=utcnow, server_default=func.now())
+    finished_at = Column(DateTime(timezone=True), nullable=True)
+    status = Column(String(10), nullable=False, default="running", server_default="running")
+    result = Column(JSONB, nullable=True)
+    error = Column(String(1000), nullable=True)
+    started_by = Column(Integer, ForeignKey("users.id"), nullable=True)
 
 
 class AlertRecipient(Base):

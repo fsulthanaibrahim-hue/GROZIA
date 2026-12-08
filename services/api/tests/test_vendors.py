@@ -136,7 +136,9 @@ def test_internal_damage_owner_approval_removes_stock_once_and_writes_off(world,
     assert r.status_code == 422 and "in the Store" in r.json()["detail"]
     d = manager.post("/api/damage", json={**bad, "quantity": 3, "description": "Cap cracked in the rack"}).json()
     assert d["status"] == "pending" and d["loss_value"] == 420.0 and d["ref"] == f"DMG-{d['id']:05d}"
-    r = manager.post("/api/damage", json={"product_id": pid, "location": "store", "quantity": 10, "reason": "storage_damage"})
+    r = manager.post("/api/damage", json={"product_id": pid, "location": "store", "quantity": 1, "reason": "storage_damage"})
+    assert r.status_code == 422 and "Choose the batch" in r.json()["detail"]    # the Store holds it in a batch with its own cost
+    r = manager.post("/api/damage", json={**bad, "quantity": 10, "reason": "storage_damage"})
     assert r.status_code == 409 and "already reported" in r.json()["detail"]   # 3 waiting + 10 > 12
     assert acc.post("/api/damage", json={**bad, "quantity": 1}).status_code == 403
     assert manager.post(f"/api/damage/{d['id']}/approve", json={}).status_code == 403
@@ -152,7 +154,7 @@ def test_internal_damage_owner_approval_removes_stock_once_and_writes_off(world,
     db.expire_all()
     assert db.get(models.Product, pid).stock_quantity == 9
     # rejection: needs a reason, stock untouched
-    d2 = manager.post("/api/damage", json={"product_id": pid, "location": "store", "quantity": 2, "reason": "handling_damage"}).json()
+    d2 = manager.post("/api/damage", json={**bad, "quantity": 2, "reason": "handling_damage"}).json()
     assert owner.post(f"/api/damage/{d2['id']}/reject", json={}).status_code == 422
     assert owner.post(f"/api/damage/{d2['id']}/reject", json={"note": "Units found intact"}).json()["status"] == "rejected"
     db.expire_all()

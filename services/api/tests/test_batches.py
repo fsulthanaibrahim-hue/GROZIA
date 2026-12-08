@@ -32,10 +32,10 @@ def shop(db, login):
     url = f"/api/inventory/products/{milk.id}/stock"
     assert manager.post(url, json={"kind": "count", "quantity": 3}).status_code == 200  # opening stock, no batch
     later, sooner = TODAY + timedelta(days=30), TODAY + timedelta(days=5)
-    r = manager.post(url, json={"kind": "received", "quantity": 10, "batch_number": "B-LATE", "expires_on": str(later),
+    r = manager.post(url, json={"kind": "received", "unit_cost": 10, "quantity": 10, "batch_number": "B-LATE", "expires_on": str(later),
                                 "manufactured_on": str(TODAY - timedelta(days=2)), "reference": "INV-1"})
     assert r.status_code == 200 and r.json()["batch"]["batch_number"] == "B-LATE", r.text
-    assert manager.post(url, json={"kind": "received", "quantity": 4, "batch_number": "B-SOON", "expires_on": str(sooner)}).status_code == 200
+    assert manager.post(url, json={"kind": "received", "unit_cost": 10, "quantity": 4, "batch_number": "B-SOON", "expires_on": str(sooner)}).status_code == 200
     return {"milk": milk, "url": url, "owner": owner, "manager": manager, "cashier": cashier}
 
 
@@ -113,17 +113,17 @@ def test_expiry_status_boundaries_and_summary(shop, db):
 
 def test_validation_permissions_and_barcodes(shop, db):
     manager, cashier, owner, url = shop["manager"], shop["cashier"], shop["owner"], shop["url"]
-    bad = [({"kind": "received", "quantity": 1, "expires_on": str(TODAY - timedelta(days=1))}, "already passed"),
-           ({"kind": "received", "quantity": 1, "manufactured_on": str(TODAY + timedelta(days=1))}, "future"),
-           ({"kind": "received", "quantity": 1, "manufactured_on": str(TODAY), "expires_on": str(TODAY - timedelta(days=3))}, "later than manufacturing"),
+    bad = [({"kind": "received", "unit_cost": 10, "quantity": 1, "expires_on": str(TODAY - timedelta(days=1))}, "already passed"),
+           ({"kind": "received", "unit_cost": 10, "quantity": 1, "manufactured_on": str(TODAY + timedelta(days=1))}, "future"),
+           ({"kind": "received", "unit_cost": 10, "quantity": 1, "manufactured_on": str(TODAY), "expires_on": str(TODAY - timedelta(days=3))}, "later than manufacturing"),
            ({"kind": "count", "quantity": 5, "expires_on": str(TODAY + timedelta(days=9)), "reason": "x"}, "goods received"),
-           ({"kind": "received", "quantity": 1, "expires_on": "31-12-2026"}, "date")]
+           ({"kind": "received", "unit_cost": 10, "quantity": 1, "expires_on": "31-12-2026"}, "date")]
     for body, msg in bad:
         r = manager.post(url, json=body)
         assert r.status_code == 422 and msg in r.text, (body, r.text)
-    dup = manager.post(url, json={"kind": "received", "quantity": 1, "batch_number": "b-late"})
+    dup = manager.post(url, json={"kind": "received", "unit_cost": 10, "quantity": 1, "batch_number": "b-late"})
     assert dup.status_code == 409 and "already has a batch" in dup.json()["detail"]
-    auto = manager.post(url, json={"kind": "received", "quantity": 2}).json()["batch"]["batch_number"]
+    auto = manager.post(url, json={"kind": "received", "unit_cost": 10, "quantity": 2}).json()["batch"]["batch_number"]
     assert auto == f"{TODAY:%Y%m%d}-3"  # every delivery is a batch; the number is generated when left out
     # cashiers can see batches but not change them
     assert cashier.get("/api/inventory/batches").status_code == 200

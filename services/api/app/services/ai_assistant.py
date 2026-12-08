@@ -121,6 +121,18 @@ class Access:
     def shift(self) -> bool:  # one's own shift at the till
         return "billing" in self.pages
 
+    @property
+    def vendors(self) -> bool:  # /api/vendors and /api/damage: Owner, Store Manager, Accountant
+        return self.role in ("Owner", "Store Manager", "Accountant")
+
+    @property
+    def damage(self) -> bool:
+        return self.vendors
+
+    @property
+    def locations(self) -> bool:  # Godown / Store reports and transfers: Owner / Manager with Inventory, or an Accountant
+        return self.role == "Accountant" or (self.role in ("Owner", "Store Manager") and "products" in self.pages)
+
     def allows(self, area: str) -> bool:
         return area in ("overview", "notifications") or bool(getattr(self, area))
 
@@ -138,6 +150,9 @@ AREAS = [  # (key, what it covers) - shown to the model and in the chat's welcom
     ("alerts", "Alerts sent to you and the rules that raise them"),
     ("notifications", "Your notifications"),
     ("shift", "Your shift at the till: opening cash, bills, cash / UPI / card taken, refunds and expected cash"),
+    ("vendors", "Suppliers (vendors): purchases, payments, what is owed to them, overdue invoices, pending deliveries"),
+    ("damage", "Damage & Loss: damaged stock reports, their purchase-cost value, approvals and vendor recovery"),
+    ("locations", "Godown and Store: units at each location with their batches and expiry, and stock transfers between them"),
     ("users", "Staff accounts, roles and page access"),
 ]
 
@@ -401,6 +416,8 @@ def search_products(db: Session, acc: Access, a: ProductSearchIn) -> dict:
     key = {"name": lambda p: p.name.lower(), "price_high": lambda p: -p.price, "price_low": lambda p: p.price,
            "stock_low": lambda p: (p.stock_quantity is None, p.stock_quantity or 0), "newest": lambda p: -p.id}[a.sort_by]
     rows.sort(key=key)
+    from app.services import locations
+    godown = locations.godown_quantities(db, [p.id for p in rows]) if acc.product_costs else {}
 
     def row(p: models.Product) -> dict:
         d = {"id": p.id, "name": p.name, "category": p.category, "selling_price": money(p.price),
@@ -412,6 +429,8 @@ def search_products(db: Session, acc: Access, a: ProductSearchIn) -> dict:
              "unit": p.unit}
         if acc.product_costs:
             d["purchase_cost"] = money(p.cost_price) if p.cost_price is not None else "not set"
+            # stock_on_hand is the Store shelf (what billing sells); the Godown holds more, not for sale until moved
+            d["godown_stock"] = int(godown.get(p.id, 0))
         return d
 
     active = db.query(func.count(P.id)).filter(P.is_active.is_(True)).scalar()
@@ -437,8 +456,10 @@ def my_shift(db: Session, acc: Access, a: "NoInput") -> dict:
         return {"status": "open", "opened_at": ist(s.opened_at), "opening_cash": money(s.opening_cash), "bills": live["bills"],
                 "sales": money(live["sales"]), "cash_sales": money(live["cash_sales"]), "upi_sales": money(live["upi_sales"]),
                 "card_sales": money(live["card_sales"]), "cash_refunds": money(live["cash_refunds"]),
+                "cash_paid_on_customer_accounts": money(live["cash_receipts"]), "duration_minutes": d["duration_minutes"],
                 "cancelled_bills": live["cancelled_bills"], "expected_cash_in_drawer": money(live["expected_cash"]),
-                "note": "Expected cash = opening cash + cash sales - cash refunds paid in this shift. UPI and card are not cash."}
+                "note": "Expected cash = opening cash + cash sales + cash paid on customer accounts - cash refunds paid from "
+                        "this shift's drawer. UPI and card are not cash."}
     last = (db.query(models.CashierShift).filter(models.CashierShift.user_id == acc.user_id, models.CashierShift.status == "closed")
             .order_by(models.CashierShift.closed_at.desc()).first())
     if last is None:
@@ -856,6 +877,95 @@ def get_users(db: Session, acc: Access, a: NoInput) -> dict:
             "by_role": roles, "note": "Page access is changed by the Owner in Settings. The assistant cannot change it."}
 
 
+# ------------------------------------------------------------------ suppliers, damage & loss, Godown / Store
+
+class VendorsIn(_In):
+    query: str | None = Field(default=None, min_length=2, max_length=80)
+    only_outstanding: bool = False
+    limit: int = Field(default=10, ge=1, le=25)
+
+
+def vendors_and_purchases(db: Session, acc: Access, a: VendorsIn) -> dict:
+    """Supplier balances exactly as the Vendors page shows them (app.services.vendors.summary)."""
+    from app.services import vendors as V
+    q = db.query(models.Vendor)
+    if a.query:
+        q = q.filter(models.Vendor.company_name.ilike(f"%{a.query}%"))
+    rows, owed, overdue = [], 0.0, 0.0
+    for v in q.order_by(models.Vendor.company_name).all():
+        s = V.summary(db, v)
+        owed += s["outstanding"]
+        overdue += s["overdue_amount"]
+        if a.only_outstanding and s["outstanding"] <= 0:
+            continue
+        rows.append({"vendor": v.company_name, "ref": V.vendor_ref(v.id), "active": v.is_active, "categories": v.categories or [],
+                     "payment_terms_days": v.payment_terms_days, "total_purchases": s["total_purchases"], "total_paid": s["total_paid"],
+                     "opening_balance": s["opening_balance"], "damage_credit_notes": s["damage_credit_notes"],
+                     "outstanding": s["outstanding"], "invoices": s["invoices"], "overdue_invoices": s["overdue_invoices"],
+                     "overdue_amount": s["overdue_amount"], "last_purchase_date": s["last_purchase_date"],
+                     "last_payment_date": s["last_payment_date"], "deliveries_not_invoiced": s["pending_deliveries"]})
+    return {"vendors": rows[:a.limit], "matching_vendors": len(rows), "total_outstanding": round(owed, 2),
+            "total_overdue": round(overdue, 2),
+            "note": "Outstanding = opening balance + posted purchase invoices - payments - damage credit notes. Read-only."}
+
+
+class DamageIn(_In):
+    status: Literal["pending", "approved", "rejected", "all"] = "all"
+    limit: int = Field(default=10, ge=1, le=25)
+
+
+def damage_and_loss(db: Session, acc: Access, a: DamageIn) -> dict:
+    """Damage & Loss totals and reports as the Damage & Loss page shows them (app.services.damage)."""
+    from app.services import damage as D
+    DR = models.DamageReport
+    q = db.query(DR)
+    if a.status != "all":
+        q = q.filter(DR.status == a.status)
+    rows = D.serialize_many(db, q.order_by((DR.status == "pending").desc(), DR.reported_at.desc(), DR.id.desc()).limit(a.limit).all())
+    keep = ("ref", "product", "batch", "location", "quantity", "unit_cost", "cost_source", "reason_label", "status",
+            "recovery_type_label", "vendor", "reported_by", "reported_at", "decided_by", "decided_at", "cost_value",
+            "recovery_status", "pending_recovery", "net_loss")
+    out = []
+    for r in rows:
+        x = {k: r[k] for k in keep if k in r}
+        if isinstance(x.get("product"), dict):
+            x["product"] = x["product"].get("name")
+        if isinstance(x.get("vendor"), dict):
+            x["vendor"] = x["vendor"].get("company_name")
+        if isinstance(x.get("batch"), dict):
+            x["batch"] = {k: x["batch"].get(k) for k in ("batch_number", "expires_on")}
+        out.append(x)
+    return {"totals": D.totals(db), "reports": out,
+            "note": "Only Owner-approved reports leave stock and count as loss, valued at the batch's purchase cost; a "
+                    "report without a cost is listed as missing cost, never guessed."}
+
+
+class LocationsIn(_In):
+    product: str | None = Field(default=None, min_length=2, max_length=80)
+    location: Literal["store", "godown", "both"] = "both"
+    transfers: bool = True
+    limit: int = Field(default=10, ge=1, le=25)
+
+
+def godown_and_store(db: Session, acc: Access, a: LocationsIn) -> dict:
+    """Units at the Godown and the Store with their batches, plus recent transfers (the Inventory pages' own views)."""
+    from app.services import inventory_views as views
+    from app.services import transfers
+    from app.utils.pagination import PageParams
+    out: dict = {"overview": views.overview(db)}
+    show_cost = acc.product_costs
+    for loc in (("store", "godown") if a.location == "both" else (a.location,)):
+        res = views.location_items(db, loc, search=a.product or "", p=PageParams(1, a.limit), show_cost=show_cost)
+        out[loc] = {"products": res.get("items", []), "total_products": res.get("total")}
+    if a.transfers:
+        T = models.StockTransfer
+        out["recent_transfers"] = [transfers.serialize(db, t) for t in db.query(T).order_by(T.requested_at.desc(), T.id.desc()).limit(a.limit)]
+        out["transfer_counts"] = transfers.counts(db)
+    out["note"] = ("The Store is what can be sold at the till; the Godown is the back store. Units move only through recorded "
+                   "transfers. Read-only." + ("" if show_cost else " Purchase costs are hidden for this user."))
+    return out
+
+
 # ------------------------------------------------------------------ the tool registry
 
 def _schema(props: dict, required: tuple = ()) -> dict:
@@ -970,6 +1080,28 @@ NEW_TOOLS = [
                     "cash refunds paid, cancelled bills and the expected cash in the drawer; or the last closed shift with the "
                     "counted cash and difference. Read-only: it cannot open or close a shift.",
      "schema": _schema({})},
+    {"name": "get_vendors_and_purchases", "area": "vendors", "input": VendorsIn, "run": vendors_and_purchases,
+     "label": lambda a: "Checking suppliers" + (f" matching “{a.query}”" if a.query else ""),
+     "description": "Suppliers (vendors): for each, total purchases (posted invoices), payments, opening balance, damage credit "
+                    "notes, outstanding amount owed, overdue invoices and amount, last purchase and payment dates, and deliveries "
+                    "received but not yet invoiced; plus the shop-wide total owed and overdue. Use for 'how much do we owe', "
+                    "'which suppliers are overdue', 'purchases from X'.",
+     "schema": _schema({"query": {"type": "string", "description": "Part of the supplier's name"},
+                        "only_outstanding": {"type": "boolean"}, "limit": LIMIT})},
+    {"name": "get_damage_and_loss", "area": "damage", "input": DamageIn, "run": damage_and_loss,
+     "label": lambda a: "Checking Damage & Loss",
+     "description": "Damage & Loss: totals (damage cost, confirmed vendor recovery, net loss, this month, pending and missing-cost "
+                    "reports) and the reports themselves with product, batch, location, quantity, purchase cost, reason, status "
+                    "(pending / approved / rejected) and vendor recovery.",
+     "schema": _schema({"status": {"type": "string", "enum": ["pending", "approved", "rejected", "all"]}, "limit": LIMIT})},
+    {"name": "get_godown_and_store", "area": "locations", "input": LocationsIn, "run": godown_and_store,
+     "label": lambda a: "Checking Godown and Store stock" + (f" of “{a.product}”" if a.product else ""),
+     "description": "Stock by location: the inventory overview (Store and Godown units, low / out of stock, expired and expiring "
+                    "batches, pending transfers), the products at the Store and/or the Godown with their batches there (batch "
+                    "number, units left, expiry), and recent Godown <-> Store transfers with their status (TR-00012).",
+     "schema": _schema({"product": {"type": "string", "description": "Part of a product name"},
+                        "location": {"type": "string", "enum": ["store", "godown", "both"]},
+                        "transfers": {"type": "boolean"}, "limit": LIMIT})},
     {"name": "get_users_and_roles", "area": "users", "input": NoInput, "run": get_users,
      "label": lambda a: "Listing staff accounts",
      "description": "Staff accounts with their role and the pages they can open, and the number of users per role.",

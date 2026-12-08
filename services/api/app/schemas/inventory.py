@@ -49,6 +49,9 @@ class StockEntryIn(BaseModel):
             raise ValueError("A stock count cannot be negative")
         if self.kind == "received" and self.quantity < 1:
             raise ValueError("Goods received must be at least 1 unit")
+        if self.kind == "received" and self.unit_cost is None:
+            # every batch carries what the shop paid for it: stock is valued batch by batch at this cost
+            raise ValueError("Enter the purchase cost per unit (what the shop paid for these goods)")
         if self.kind == "adjustment":
             if self.quantity == 0:
                 raise ValueError("An adjustment must add or remove at least 1 unit")

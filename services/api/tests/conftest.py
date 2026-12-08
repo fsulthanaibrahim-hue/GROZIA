@@ -34,6 +34,10 @@ if TEST_DB["DB_NAME"] == "grozia" or TEST_DB["DB_PORT"] == "5433":
 # and load_dotenv() never overrides variables that are already set.
 os.environ.update(TEST_DB)
 os.environ["SECRET_KEY"] = "test-secret-key-that-is-at-least-32-characters"
+# No real mail from the test suite, whatever services/api/.env says: tests that send point SMTP_* at their own local
+# SMTP server (tests/smtp_server.py). An empty value set here wins over .env (load_dotenv never overrides).
+for _k in ("SMTP_HOST", "SMTP_PORT", "SMTP_USERNAME", "SMTP_PASSWORD", "SMTP_FROM_EMAIL", "SMTP_FROM_NAME", "SMTP_USE_TLS", "SMTP_USE_SSL"):
+    os.environ[_k] = ""
 sys.path.insert(0, str(API_DIR))
 os.chdir(API_DIR)
 
@@ -167,6 +171,31 @@ from datetime import timedelta  # noqa: E402
 
 TODAY = finance.today_ist()
 YESTERDAY = TODAY - timedelta(days=1)
+
+
+def _set_dates(module, today):
+    """The date names a test module uses, recomputed for `today` (TODAY keeps its type: a date, or an ISO string)."""
+    if isinstance(getattr(module, "TODAY", None), str):
+        module.TODAY = today.isoformat()
+    elif hasattr(module, "TODAY"):
+        module.TODAY = today
+    if hasattr(module, "YESTERDAY"):
+        module.YESTERDAY = today - timedelta(days=1)
+    if hasattr(module, "LAST_MONTH"):
+        module.LAST_MONTH = today.replace(day=1) - timedelta(days=1)
+
+
+@pytest.fixture(autouse=True)
+def current_dates():
+    """Every test sees today's date (Asia/Kolkata) as of the moment it starts, not as of when the test files were
+    imported: a run that crosses midnight would otherwise compare yesterday's constants with the app's today.
+    Refreshes TODAY / YESTERDAY / LAST_MONTH in this module and in every test module (several copy them at import)."""
+    today = finance.today_ist()
+    tests_dir = str(Path(__file__).resolve().parent)
+    for mod in list(sys.modules.values()):
+        if getattr(mod, "__file__", None) and str(Path(mod.__file__).resolve().parent) == tests_dir:
+            _set_dates(mod, today)
+    yield
 
 
 def at(day, hour=11):

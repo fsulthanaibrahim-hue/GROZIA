@@ -14,7 +14,7 @@ from app import models
 from app.api.dependencies import require_role
 from app.db.session import get_db
 from app.schemas import CashCorrectionIn, CashMovementIn, CashVerificationIn, ExpenseIn, VoidIn
-from app.services import finance, finance_reports, postings
+from app.services import costing, finance, finance_reports, postings
 from app.services.accounts import (
     ACCOUNTS,
     audit,
@@ -52,8 +52,7 @@ def overview(db: Session = Depends(get_db), user: dict = Depends(ACCOUNTS)):
         "today": finance.pnl(days[today]),
         "week_to_date": finance.pnl(week),
         "cash_verification": {"status": current.status, "difference": float(current.difference)} if current else None,
-        "products_without_cost": db.query(models.Product).filter(models.Product.is_active.is_(True),
-                                                                 models.Product.cost_price.is_(None)).count(),
+        "products_without_cost": len(costing.products_without_cost(db, week_start, today)),   # stock or this week's sales without a cost
     }
 
 
@@ -163,9 +162,7 @@ def profit_and_loss(
 ):
     start, end = date_range(date_from, date_to)
     total, series = finance.aggregate(finance.daily_totals(db, start, end), group, start, end)
-    missing = (db.query(models.Product.id, models.Product.name)
-               .filter(models.Product.is_active.is_(True), models.Product.cost_price.is_(None))
-               .order_by(models.Product.name).all())
+    missing = costing.products_without_cost(db, start, end)
     return {
         "date_from": start.isoformat(),
         "date_to": end.isoformat(),

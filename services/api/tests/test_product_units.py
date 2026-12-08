@@ -47,7 +47,7 @@ def test_stock_calculations_stay_in_each_products_unit(shop, login, db):
     rice = ids["Rice"]
     # count 8 kg, then a delivery of 50 kg as a batch: 58 kg
     assert o.post(f"/api/inventory/products/{rice}/stock", json={"kind": "count", "quantity": 8}).json()["stock_quantity"] == 8
-    r = o.post(f"/api/inventory/products/{rice}/stock", json={"kind": "received", "quantity": 50, "batch_number": "R-1", "expires_on": "2027-06-30"})
+    r = o.post(f"/api/inventory/products/{rice}/stock", json={"kind": "received", "unit_cost": 10, "quantity": 50, "batch_number": "R-1", "expires_on": "2027-06-30"})
     assert r.status_code == 200 and r.json()["stock_quantity"] == 58
     # putting 5 of the 8 unbatched kg into a batch does NOT add stock
     assert o.post(f"/api/inventory/products/{rice}/batches", json={"quantity": 5, "batch_number": "OLD"}).status_code == 201

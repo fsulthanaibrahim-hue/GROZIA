@@ -23,8 +23,9 @@ services:
     build:
       context: ./services/api
       dockerfile: Dockerfile
-    # Secrets (SECRET_KEY, DB_PASSWORD, ANTHROPIC_API_KEY) come from this file at runtime;
-    # .dockerignore keeps it out of the image.
+    # Secrets (SECRET_KEY, DB_PASSWORD, ANTHROPIC_API_KEY, SMTP_*) come from this file at runtime;
+    # .dockerignore keeps it out of the image. After editing it: docker compose up -d --force-recreate api
+    # (a plain restart keeps the old values).
     env_file:
       - path: ./services/api/.env
         required: false
@@ -56,16 +57,77 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
-    profiles: ["core"]
+    profiles: ["core", "workers"]
 
-  # 5. Flask Actions
+  # 5. Redis: the Celery broker (queue between Celery Beat and the worker)
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    profiles: ["core", "workers"]
+
+  # 6. Celery worker: runs the background tasks (app/worker/tasks.py), e.g. the daily expiry scan
+  worker:
+    build:
+      context: ./services/api
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    command: ["celery", "-A", "app.worker.celery_app", "worker", "--loglevel=INFO", "--concurrency=2", "--hostname=worker@%h"]
+    env_file:
+      - path: ./services/api/.env
+        required: false
+    environment:
+      - DB_HOST=db
+      - DB_PORT=5432
+      - CELERY_BROKER_URL=redis://redis:6379/0
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    profiles: ["core", "workers"]
+
+  # 7. Celery Beat: the scheduler. Exactly ONE instance (never scale it): it only puts tasks on the queue at the
+  #    scheduled time (EXPIRY_SCAN_TIME, Asia/Kolkata); the worker runs them. Its schedule state is kept in a volume.
+  beat:
+    build:
+      context: ./services/api
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    command: ["celery", "-A", "app.worker.celery_app", "beat", "--loglevel=INFO", "--schedule=/beat/celerybeat-schedule"]
+    env_file:
+      - path: ./services/api/.env
+        required: false
+    environment:
+      - DB_HOST=db
+      - DB_PORT=5432
+      - CELERY_BROKER_URL=redis://redis:6379/0
+    volumes:
+      - beat_data:/beat
+    depends_on:
+      redis:
+        condition: service_healthy
+      worker:
+        condition: service_started
+    profiles: ["core", "workers"]
+
+  # 8. Flask Actions
   actions:
     build:
       context: ./services/actions
       dockerfile: Dockerfile
     profiles: ["core", "actions"]
 
-  # 6. MongoDB (Agent Traces)
+  # 9. MongoDB (Agent Traces)
   mongo:
     image: mongo:7
     ports:
@@ -80,3 +142,5 @@ services:
 volumes:
   postgres_data:
   mongo_data:
+  redis_data:
+  beat_data:

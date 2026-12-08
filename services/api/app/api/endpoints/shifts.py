@@ -33,7 +33,8 @@ def current_shift(db: Session = Depends(get_db), user: dict = Depends(require_pa
         last = shifts.serialize(db, prev, live=False) if prev else None
     held = db.query(models.HeldBill.id).filter(models.HeldBill.held_by == uid, models.HeldBill.status == "held").count()
     return {"shift": shifts.serialize(db, s) if s else None, "recent_bills": shifts.recent_bills(db, s) if s else [],
-            "last_closed": last, "held_bills": held, "required": user.get("role") == "Cashier"}
+            "held": shifts.held_bills(db, s) if s else [], "last_closed": last, "held_bills": held,
+            "required": user.get("role") == "Cashier"}
 
 
 @router.post("/open", status_code=201)
@@ -62,7 +63,7 @@ def close_shift(shift_id: int, body: ShiftCloseIn, db: Session = Depends(get_db)
         raise HTTPException(status_code=404, detail="Shift not found")
     if s.status != "open":
         raise HTTPException(status_code=409, detail="This shift is already closed. Closed shifts cannot be changed.")
-    f = shifts.close(db, s, body.closing_cash, body.note or None, uid)
+    f = shifts.close(db, s, body.closing_cash, body.note or None, uid, body.expected_cash)
     who = db.query(models.User.email).filter(models.User.id == s.user_id).scalar()
     diff = s.cash_difference
     result = shifts.cash_result(diff)
@@ -105,4 +106,4 @@ def get_shift(shift_id: int, db: Session = Depends(get_db), user: dict = Depends
     s = db.get(models.CashierShift, shift_id)
     if s is None or (s.user_id != uid and not _sees_all(db, user, uid)):
         raise HTTPException(status_code=404, detail="Shift not found")
-    return {**shifts.serialize(db, s), "bills": shifts.recent_bills(db, s, limit=200)}
+    return {**shifts.serialize(db, s), "bills": shifts.recent_bills(db, s), "held": shifts.held_bills(db, s)}

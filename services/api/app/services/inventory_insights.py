@@ -84,10 +84,13 @@ def page_summary(db: Session, today: date | None = None) -> dict:
         key = "expired" if days < 0 else "today" if days == 0 else "next_7_days"
         (expired_ids if days < 0 else soon_ids).add(p.id)
         lists[key].append({"product": p.name, "batch_number": b.batch_number, "expires_on": b.expires_on.isoformat(),
-                           "days": days, "units": b.remaining_quantity, "unit": p.unit})
+                           "days": days, "units": b.remaining_quantity, "unit": p.unit,
+                           "location": "Store" if b.location_id == models.STORE_ID else "Godown"})
 
     flagged = [p for p in products if status[p.id] in ("out", "low") or p.id in expired_ids or p.id in soon_ids]
     sums = BT.product_summaries(db, [p.id for p in flagged], t)
+    from app.services import locations
+    godown = locations.godown_quantities(db, [p.id for p in flagged])
     attention = []
     for p in flagged:
         e = sums.get(p.id, {})
@@ -99,8 +102,11 @@ def page_summary(db: Session, today: date | None = None) -> dict:
             expiry = {"status": "no_expiry", "date": None}
         if expiry["date"] is not None and not isinstance(expiry["date"], str):
             expiry["date"] = expiry["date"].isoformat()
-        actions = ([ACTION["expired"]] if p.id in expired_ids else []) +                   ([ACTION[status[p.id]]] if status[p.id] in ("out", "low") else []) +                   ([ACTION["soon"]] if p.id in soon_ids else [])
-        attention.append({"product_id": p.id, "product": p.name, "stock": p.stock_quantity, "reorder_level": p.reorder_level, "unit": p.unit,
+        g = int(godown.get(p.id, 0))
+        restock = ([f"Store {'out of stock' if status[p.id] == 'out' else 'low'} – move from the Godown ({g} there)"] if g > 0
+                   else [ACTION[status[p.id]]]) if status[p.id] in ("out", "low") else []
+        actions = ([ACTION["expired"]] if p.id in expired_ids else []) + restock + ([ACTION["soon"]] if p.id in soon_ids else [])
+        attention.append({"product_id": p.id, "product": p.name, "stock": p.stock_quantity, "godown_stock": g, "reorder_level": p.reorder_level, "unit": p.unit,
                           "expiry": expiry, "actions": actions,
                           "_order": (status[p.id] != "out", p.id not in expired_ids, p.id not in soon_ids, p.name.lower())})
     attention.sort(key=lambda r: r.pop("_order"))
@@ -118,7 +124,12 @@ def page_summary(db: Session, today: date | None = None) -> dict:
                f"About {max(1, round(stock / rate))} day{'s' if round(stock / rate) > 1 else ''} of stock left" if rate else
                "At or below its reorder level")
         unit = units.get(s["product_id"], "piece")
+        if s.get("action") == "transfer_from_godown":   # no supplier order: the Godown has it
+            sized.append({"product": s["name"], "stock": s["stock"], "suggested_quantity": s["suggested_quantity"], "unit": unit,
+                          "action": "transfer_from_godown", "godown_stock": s["godown_stock"], "reason": s["reason"]})
+            continue
         sized.append({"product": s["name"], "stock": s["stock"], "suggested_quantity": s["suggested_quantity"], "unit": unit,
+                      "action": "order_from_supplier", "godown_stock": s.get("godown_stock", 0),
                       "reason": f"{why}; sells about {inv.r1(rate):g} {unit_word(unit, inv.r1(rate))} a day" if rate else why})
 
     return {

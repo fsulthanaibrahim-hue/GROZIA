@@ -3,7 +3,7 @@
 Money owed to a vendor is never edited by hand: it follows the documents (opening balance, purchase invoices, payments)
 and each document is posted to the ledger once (models.ledger). Damaged stock leaves inventory only when the Owner
 approves the report, through one stock-ledger entry, and its value is written off in the same transaction."""
-from sqlalchemy import (Boolean, CheckConstraint, Column, Date, DateTime, ForeignKey, Index, Integer, Numeric, String, Uuid,
+from sqlalchemy import (Boolean, CheckConstraint, Column, Date, DateTime, ForeignKey, Index, Integer, Numeric, SmallInteger, String, UniqueConstraint, Uuid,
                         func, text)
 from sqlalchemy.dialects.postgresql import JSONB
 
@@ -11,8 +11,11 @@ from app.db.base import Base
 from app.models.common import _in, utcnow
 
 SUPPLIER_PAYMENT_METHODS = ("cash", "bank", "upi", "card", "cheque")
-DAMAGE_REASONS = ("accidental_breakage", "storage_damage", "handling_damage", "leakage", "expired", "other")
+DAMAGE_REASONS = ("accidental_breakage", "spoiled", "storage_damage", "handling_damage", "leakage", "expired", "other")
 DAMAGE_STATUSES = ("pending", "approved", "rejected")
+RECOVERY_TYPES = ("own_loss", "vendor_replacement", "vendor_compensation")
+RECOVERY_KINDS = ("replacement", "compensation")
+COMPENSATION_METHODS = ("cash", "bank", "upi", "credit_note")
 
 
 class Vendor(Base):
@@ -155,6 +158,12 @@ class DamageReport(Base):
         CheckConstraint("status <> 'rejected' OR decision_note IS NOT NULL", name="ck_damage_reports_rejected"),
         CheckConstraint("status <> 'approved' OR movement_id IS NOT NULL", name="ck_damage_reports_moved"),
         Index("ix_damage_reports_status_reported", "status", "reported_at"),
+        CheckConstraint(_in("recovery_type", RECOVERY_TYPES), name="ck_damage_reports_recovery_type"),
+        CheckConstraint("recovery_type = 'own_loss' OR vendor_id IS NOT NULL", name="ck_damage_reports_vendor"),
+        CheckConstraint("(expected_quantity IS NULL OR expected_quantity > 0) AND (expected_amount IS NULL OR expected_amount >= 0)",
+                        name="ck_damage_reports_expected"),
+        CheckConstraint("(unit_price IS NULL OR unit_price >= 0) AND (cost_value IS NULL OR cost_value >= 0)", name="ck_damage_reports_values"),
+        UniqueConstraint("client_request_id", "line_no", name="uq_damage_reports_request_line"),
     )
     id = Column(Integer, primary_key=True)
     product_id = Column(Integer, ForeignKey("products.id"), nullable=False, index=True)
@@ -171,3 +180,39 @@ class DamageReport(Base):
     decided_at = Column(DateTime(timezone=True), nullable=True)
     decision_note = Column(String(500), nullable=True)
     movement_id = Column(Integer, ForeignKey("stock_movements.id"), nullable=True, unique=True)
+    unit_price = Column(Numeric(10, 2), nullable=True)     # selling price per unit when reported: potential sales value only
+    cost_value = Column(Numeric(12, 2), nullable=True)     # purchase cost written off in the ledger (NULL = not written off yet)
+    recovery_type = Column(String(25), nullable=False, default="own_loss", server_default="own_loss")
+    vendor_id = Column(Integer, ForeignKey("vendors.id"), nullable=True, index=True)
+    expected_quantity = Column(Integer, nullable=True)     # vendor replacement: units the vendor is expected to replace
+    expected_amount = Column(Numeric(12, 2), nullable=True)  # vendor compensation: amount the vendor is expected to pay
+    client_request_id = Column(Uuid, nullable=True)        # one submission (with line_no) is saved once
+    line_no = Column(SmallInteger, nullable=True)
+
+
+class DamageRecovery(Base):
+    """What was actually received back for a damage report: replacement goods (into stock, as a batch at the damaged
+    units' cost) or money / a supplier credit note. Posted to the ledger once; pending recovery is never stored here."""
+    __tablename__ = "damage_recoveries"
+    __table_args__ = (
+        CheckConstraint(_in("kind", RECOVERY_KINDS), name="ck_damage_recoveries_kind"),
+        CheckConstraint("amount >= 0", name="ck_damage_recoveries_amount"),
+        CheckConstraint("kind <> 'replacement' OR (quantity > 0 AND batch_id IS NOT NULL AND movement_id IS NOT NULL)",
+                        name="ck_damage_recoveries_replacement"),
+        CheckConstraint("kind <> 'compensation' OR (amount > 0 AND method IN ('cash', 'bank', 'upi', 'credit_note'))",
+                        name="ck_damage_recoveries_compensation"),
+    )
+    id = Column(Integer, primary_key=True)
+    damage_id = Column(Integer, ForeignKey("damage_reports.id"), nullable=False, index=True)
+    kind = Column(String(15), nullable=False)
+    quantity = Column(Integer, nullable=True)
+    amount = Column(Numeric(12, 2), nullable=False)        # value recovered (replacement: units x the damaged units' cost)
+    method = Column(String(15), nullable=True)
+    reference = Column(String(80), nullable=True)
+    note = Column(String(300), nullable=True)
+    received_on = Column(Date, nullable=False)
+    batch_id = Column(Integer, ForeignKey("stock_batches.id"), nullable=True)
+    movement_id = Column(Integer, ForeignKey("stock_movements.id"), nullable=True, unique=True)
+    recorded_by = Column(Integer, ForeignKey("users.id"), nullable=False)
+    recorded_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+    client_request_id = Column(Uuid, nullable=True, unique=True)

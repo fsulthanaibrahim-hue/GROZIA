@@ -10,6 +10,7 @@ from sqlalchemy import (
     String,
     UniqueConstraint,
     func,
+    false,
     true,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -23,6 +24,7 @@ class User(Base):
     __table_args__ = (
         CheckConstraint("role IN ('Owner', 'Store Manager', 'Accountant', 'Cashier')", name="ck_users_role"),
         CheckConstraint("is_active OR deactivated_at IS NOT NULL", name="ck_users_deactivation"),
+        CheckConstraint("ui_theme IN ('light', 'dark')", name="ck_users_ui_theme"),
     )
     id = Column(Integer, primary_key=True, index=True)
     email = Column(String, unique=True, index=True, nullable=False)
@@ -30,6 +32,8 @@ class User(Base):
     role = Column(String, nullable=False)
     full_name = Column(String(120), nullable=True)
     is_active = Column(Boolean, nullable=False, default=True, server_default=true())
+    email_expiry_alerts = Column(Boolean, nullable=False, default=False, server_default=false())  # opt-in: expiry alerts by email
+    ui_theme = Column(String(10), nullable=False, default="light", server_default="light")  # this person's Light/Dark choice
     created_at = Column(DateTime(timezone=True), nullable=True, default=utcnow)  # NULL: created before this was recorded
     last_login_at = Column(DateTime(timezone=True), nullable=True)
     # Bumped by a password reset or deactivation: every session token issued before it stops working.

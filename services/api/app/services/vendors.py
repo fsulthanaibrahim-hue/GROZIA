@@ -6,9 +6,8 @@ Purchase invoices are for goods already received into stock: every line names th
 delivery can be invoiced in parts but never beyond the quantity received; inventory changes only through goods
 receiving, never because an invoice is recorded. Corrections: an invoice is cancelled, a payment voided (their ledger
 entries reversed, the originals kept). Each document is
-posted to the ledger once (postings.py). Internal damage leaves stock only when the Owner approves it, once."""
+posted to the ledger once (postings.py). Internal damage: app.services.damage."""
 import uuid
-from collections import defaultdict
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
@@ -17,16 +16,13 @@ from sqlalchemy import and_, func, or_
 from sqlalchemy.orm import Session
 
 from app import models
-from app.schemas.inventory import StockEntryIn
-from app.services import finance, locations, postings
+from app.services import damage, finance, locations, postings
 from app.services.audit import record
-from app.services.notifications import notify
+from app.services.notifications import notify, staff_with
 
-V, PI, PL, SP, SPA, DR = (models.Vendor, models.PurchaseInvoice, models.PurchaseInvoiceLine, models.SupplierPayment,
-                          models.SupplierPaymentAllocation, models.DamageReport)
+V, PI, PL, SP, SPA = (models.Vendor, models.PurchaseInvoice, models.PurchaseInvoiceLine, models.SupplierPayment,
+                          models.SupplierPaymentAllocation)
 ZERO = Decimal("0.00")
-DAMAGE_REASON_LABEL = {"accidental_breakage": "Accidental breakage", "storage_damage": "Storage damage", "handling_damage": "Handling damage",
-                       "leakage": "Leakage", "expired": "Expired", "other": "Other internal loss"}
 
 
 def money(v) -> Decimal:
@@ -35,10 +31,6 @@ def money(v) -> Decimal:
 
 def vendor_ref(vid: int) -> str:
     return f"GRZ-VEN-{vid:05d}"
-
-
-def damage_ref(did: int) -> str:
-    return f"DMG-{did:05d}"
 
 
 def uid_of(db: Session, user: dict) -> int:
@@ -95,8 +87,11 @@ def summary(db: Session, v: models.Vendor) -> dict:
     pp = paid_per_invoice(db, [i.id for i in invs])
     overdue = [i for i in invs if invoice_status(money(i.total), pp.get(i.id, ZERO), i.due_date, t) == "overdue"]
     last_pay = db.query(func.max(SP.payment_date)).filter(SP.vendor_id == v.id, _live_payment()).scalar()
+    credits = sum((money(c.amount) for c in damage.vendor_credit_notes(db, v.id)), ZERO)  # damage compensation as a credit note
     return {"total_purchases": float(invoiced), "total_paid": float(paid), "opening_balance": float(money(v.opening_balance)),
-            "outstanding": float(money(v.opening_balance) + invoiced - paid), "invoices": len(invs),
+            "damage_credit_notes": float(credits),
+            "opening_outstanding": float(max(money(v.opening_balance) - opening_paid(db, v.id), ZERO)),   # what payments can still settle
+            "outstanding": float(money(v.opening_balance) + invoiced - paid - credits), "invoices": len(invs),
             "overdue_invoices": len(overdue), "overdue_amount": float(sum((money(i.total) - pp.get(i.id, ZERO) for i in overdue), ZERO)),
             "last_purchase_date": max((i.invoice_date for i in invs), default=None) and max(i.invoice_date for i in invs).isoformat(),
             "last_payment_date": last_pay.isoformat() if last_pay else None,
@@ -170,6 +165,14 @@ def tax_treatment(db: Session, v: models.Vendor) -> str:
     return "unknown"
 
 
+def _tell_accounts(db: Session, user: dict, title: str, body: str, link: str) -> None:
+    """Purchase and supplier-payment updates go to the people who keep the books: active Owners and Accountants with
+    the Accounts page (not the person who made the change; Store Managers and Cashiers are not told)."""
+    actor = uid_of(db, user)
+    notify(db, [u for u in staff_with(db, ("Owner", "Accountant"), "accounts") if u != actor], kind="purchase_update",
+           title=title, body=body, link=link)
+
+
 def create_invoice(db: Session, user: dict, vid: int, body) -> models.PurchaseInvoice:
     v = get_vendor(db, vid, lock=True)
     if not v.is_active:
@@ -229,6 +232,9 @@ def create_invoice(db: Session, user: dict, vid: int, body) -> models.PurchaseIn
     record(db, user["sub"], "PURCHASE_INVOICE_ADD", details=f"{v.company_name} {inv.purchase_type} purchase invoice {inv.invoice_number}: ₹{inv.total}",
            entity_type="purchase_invoice", entity_id=inv.id,
            new={"vendor_id": v.id, "total": str(inv.total), "lines": len(lines), "purchase_type": inv.purchase_type})
+    _tell_accounts(db, user, f"Purchase invoice {inv.invoice_number} from {v.company_name}",
+                   f"{inv.purchase_type.title()} purchase of ₹{inv.total}" + (f", due {inv.due_date:%d %b %Y}" if inv.due_date else "")
+                   + f". Recorded by {user['sub']}.", f"/vendors/{v.id}")
     _pay_with_invoice(db, user, v, inv, body)
     return inv
 
@@ -356,6 +362,8 @@ def record_payment(db: Session, user: dict, vid: int, body) -> models.SupplierPa
     postings.supplier_payment(db, p, v, p.created_by)
     record(db, user["sub"], "SUPPLIER_PAYMENT_ADD", details=f"{v.company_name}: ₹{total} by {body.method}", entity_type="supplier_payment",
            entity_id=p.id, new={"vendor_id": v.id, "amount": str(total), "allocations": {str(i): str(a) for i, a in allocs}})
+    _tell_accounts(db, user, f"Supplier payment to {v.company_name}", f"₹{total} paid by {body.method}. Recorded by {user['sub']}.",
+                   f"/vendors/{v.id}")
     return p
 
 
@@ -404,7 +412,11 @@ def statement(db: Session, v: models.Vendor, date_from: date | None = None, date
         if p.voided_at is not None:
             rows.append({"date": p.voided_at.astimezone(finance.IST).date(), "type": "payment_voided", "reference": f"SPAY-{p.id:05d}",
                          "description": f"Payment voided: {p.void_reason}", "debit": ZERO, "credit": money(p.amount)})
-    order = {"opening": 0, "invoice": 1, "payment": 2, "invoice_cancelled": 3, "payment_voided": 4}
+    for c in damage.vendor_credit_notes(db, v.id):
+        rows.append({"date": c.received_on, "type": "damage_credit", "reference": damage.ref(c.damage_id),
+                     "description": "Credit note for damaged stock" + (f" ({c.reference})" if c.reference else ""),
+                     "debit": money(c.amount), "credit": ZERO})
+    order = {"opening": 0, "invoice": 1, "payment": 2, "damage_credit": 3, "invoice_cancelled": 4, "payment_voided": 5}
     rows.sort(key=lambda r: (r["date"], order[r["type"]]))
     bal = ZERO
     opening = ZERO
@@ -436,6 +448,9 @@ def gl_balance(db: Session, v: models.Vendor) -> float:
         conds.append(and_(E.source_type == "purchase_invoice", E.source_id.in_(inv_ids)))
     if pay_ids:
         conds.append(and_(E.source_type == "supplier_payment", E.source_id.in_(pay_ids)))
+    credit_ids = [c.id for c in damage.vendor_credit_notes(db, v.id)]
+    if credit_ids:
+        conds.append(and_(E.source_type == "damage_recovery", E.source_id.in_(credit_ids)))
     d, c = db.query(func.coalesce(func.sum(L.debit), 0), func.coalesce(func.sum(L.credit), 0)).join(E, E.id == L.entry_id).filter(
         E.status == "posted", L.account_id == pay.id, or_(*conds)).one()
     return float(money(c) - money(d))
@@ -473,100 +488,3 @@ def vendor_products(db: Session, vid: int, search: str = "") -> list[dict]:
             r["purchase_cost"] = last_cost[r["product_id"]]   # the latest invoiced cost wins over the delivery's recorded cost
     return sorted(rows, key=lambda r: r["name"].lower())
 
-
-# ------------------------------------------------------------------------------------------------------- damage
-
-def _unit_cost(b: models.StockBatch | None, p: models.Product) -> Decimal | None:
-    if b is not None and b.unit_cost is not None:
-        return money(b.unit_cost)
-    return money(p.cost_price) if p.cost_price is not None else None
-
-
-def report_damage(db: Session, user: dict, body) -> models.DamageReport:
-    if user.get("role") not in ("Owner", "Store Manager"):
-        raise HTTPException(status_code=403, detail="Only a Store Manager or the Owner can report damaged stock")
-    p = db.query(models.Product).filter(models.Product.id == body.product_id).with_for_update().first()
-    if p is None:
-        raise HTTPException(status_code=404, detail="Product not found")
-    loc = locations.CODE_TO_ID[body.location]
-    b = None
-    if body.batch_id is not None:
-        b = db.get(models.StockBatch, body.batch_id)
-        if b is None or b.product_id != p.id:
-            raise HTTPException(status_code=422, detail="That batch does not belong to this product")
-        if b.location_id != loc:
-            raise HTTPException(status_code=422, detail=f"Batch {b.batch_number} is in the {locations.name(b.location_id)}, not the {locations.name(loc)}")
-        if body.quantity > b.remaining_quantity:
-            raise HTTPException(status_code=409, detail=f"Batch {b.batch_number} has only {b.remaining_quantity} unit(s) left")
-    have = locations.quantity(db, p, loc)
-    if have is None:
-        raise HTTPException(status_code=409, detail=f"{p.name}'s {locations.name(loc)} stock was never counted")
-    pending = db.query(func.coalesce(func.sum(DR.quantity), 0)).filter(DR.product_id == p.id, DR.location_id == loc, DR.status == "pending").scalar()
-    if body.quantity + int(pending) > have:
-        raise HTTPException(status_code=409, detail=f"Only {have} unit(s) of {p.name} in the {locations.name(loc)}"
-                                                    + (f" ({pending} already reported and waiting)" if pending else ""))
-    r = DR(product_id=p.id, batch_id=b.id if b else None, location_id=loc, quantity=body.quantity, unit_cost=_unit_cost(b, p),
-           reason=body.reason, description=body.description, status="pending", reported_by=uid_of(db, user), reported_at=models.utcnow())
-    db.add(r)
-    db.flush()
-    record(db, user["sub"], "DAMAGE_REPORT", details=f"{damage_ref(r.id)} {p.name} × {r.quantity} ({locations.name(loc)}): {DAMAGE_REASON_LABEL[r.reason]}",
-           entity_type="damage_report", entity_id=r.id, new={"quantity": r.quantity, "reason": r.reason, "batch_id": r.batch_id})
-    owners = [u for (u,) in db.query(models.User.id).filter(models.User.role == "Owner", models.User.is_active.is_(True))]
-    notify(db, [u for u in owners if u != r.reported_by], kind="damage_report", title=f"Damaged stock {damage_ref(r.id)} needs your approval",
-           body=f"{p.name} × {r.quantity} in the {locations.name(loc)}: {DAMAGE_REASON_LABEL[r.reason]}", link="/damage", priority="high")
-    return r
-
-
-def decide_damage(db: Session, user: dict, rid: int, approve: bool, note: str | None) -> models.DamageReport:
-    if user.get("role") != "Owner":
-        raise HTTPException(status_code=403, detail="Only the Owner can approve or reject damaged-stock write-offs")
-    r = db.query(DR).filter(DR.id == rid).with_for_update().first()
-    if r is None:
-        raise HTTPException(status_code=404, detail="Damage report not found")
-    if r.status != "pending":
-        raise HTTPException(status_code=409, detail=f"{damage_ref(r.id)} was already {r.status}")
-    uid = uid_of(db, user)
-    p = db.query(models.Product).filter(models.Product.id == r.product_id).with_for_update().first()
-    if approve:
-        # one stock-ledger entry, keyed by the report: it can never be applied twice
-        key = uuid.uuid5(uuid.NAMESPACE_URL, f"grozia:damage:{r.id}")
-        from app.services.stock import apply_entry
-        apply_entry(db, p, StockEntryIn(kind="adjustment", quantity=-r.quantity, reason=f"Damaged ({damage_ref(r.id)}): {DAMAGE_REASON_LABEL[r.reason]}",
-                                        location="store" if r.location_id == models.STORE_ID else "godown", batch_id=r.batch_id,
-                                        client_request_id=key), user["sub"])
-        mv = db.query(models.StockMovement).filter(models.StockMovement.client_request_id == key).one()
-        r.movement_id = mv.id
-        b = db.get(models.StockBatch, r.batch_id) if r.batch_id else None
-        r.unit_cost = _unit_cost(b, p) if r.unit_cost is None else r.unit_cost
-        postings.damage_write_off(db, r, p, uid)
-    r.status, r.decided_by, r.decided_at, r.decision_note = ("approved" if approve else "rejected"), uid, models.utcnow(), note
-    record(db, user["sub"], "DAMAGE_APPROVE" if approve else "DAMAGE_REJECT", details=f"{damage_ref(r.id)} {p.name} × {r.quantity}",
-           entity_type="damage_report", entity_id=r.id, old={"status": "pending"}, new={"status": r.status}, reason=note)
-    notify(db, [r.reported_by] if r.reported_by != uid else [], kind="damage_report", link="/damage",
-           title=f"Damaged stock {damage_ref(r.id)} {'approved' if approve else 'rejected'}",
-           body=f"{p.name} × {r.quantity}" + (" removed from stock and written off." if approve else f". Reason: {note}"))
-    return r
-
-
-def serialize_damage(db: Session, r: models.DamageReport, names: dict | None = None) -> dict:
-    p = db.get(models.Product, r.product_id)
-    b = db.get(models.StockBatch, r.batch_id) if r.batch_id else None
-    names = names or dict(db.query(models.User.id, models.User.email).filter(models.User.id.in_([x for x in (r.reported_by, r.decided_by) if x])).all())
-    value = money(r.unit_cost * r.quantity) if r.unit_cost is not None else None
-    return {"id": r.id, "ref": damage_ref(r.id), "product": {"id": p.id, "name": p.name, "unit": p.unit, "image_url": p.image_url},
-            "batch": {"id": b.id, "batch_number": b.batch_number, "expires_on": b.expires_on.isoformat() if b.expires_on else None} if b else None,
-            "location": locations.name(r.location_id), "quantity": r.quantity, "unit_cost": float(r.unit_cost) if r.unit_cost is not None else None,
-            "loss_value": float(value) if value is not None else None, "reason": r.reason, "reason_label": DAMAGE_REASON_LABEL[r.reason],
-            "description": r.description, "status": r.status, "reported_by": names.get(r.reported_by), "reported_at": r.reported_at.isoformat(),
-            "decided_by": names.get(r.decided_by), "decided_at": r.decided_at.isoformat() if r.decided_at else None, "decision_note": r.decision_note}
-
-
-def damage_totals(db: Session) -> dict:
-    t = finance.today_ist()
-    start = finance.day_start(t.replace(day=1))
-    q = db.query(DR).filter(DR.status == "approved")
-    total = sum((money(r.unit_cost * r.quantity) for r in q if r.unit_cost is not None), ZERO)
-    month = sum((money(r.unit_cost * r.quantity) for r in q.filter(DR.decided_at >= start) if r.unit_cost is not None), ZERO)
-    counts = defaultdict(int, {s: n for s, n in db.query(DR.status, func.count(DR.id)).group_by(DR.status)})
-    return {"approved_loss_total": float(total), "approved_loss_this_month": float(month), "pending": counts["pending"],
-            "approved": counts["approved"], "rejected": counts["rejected"]}

@@ -119,6 +119,8 @@ class Row:
     lead_time_days: int | None
     known_since: date | None
     last_sold: date | None
+    godown: int = 0          # units in the Godown (not for sale until moved to the Store)
+    in_transit: int = 0      # units dispatched on a transfer and not yet received
     observed_days: int = 0
     units: int = 0
     selling_days: int = 0
@@ -185,11 +187,17 @@ def analyse(db: Session, window_days: int = 30, today: date | None = None, categ
         first_move = dict(db.query(M.product_id, func.min(_ist_date(M.created_at))).filter(M.product_id.in_(ids)).group_by(M.product_id).all())
     shop_first = db.query(func.min(_ist_date(B.created_at))).filter(finance.PAID).scalar()
 
+    from app.services import locations
+    godown = locations.godown_quantities(db, ids)
+    TI, TR = models.StockTransferItem, models.StockTransfer
+    transit = dict(db.query(TI.product_id, func.sum(TI.dispatched_quantity)).join(TR, TR.id == TI.transfer_id)
+                   .filter(TR.status == "in_transit", TI.product_id.in_(ids or [-1])).group_by(TI.product_id).all())
     rows = []
     for p in products:
         created = p.created_at.astimezone(finance.IST).date() if p.created_at else None
         known = min((d for d in (created, first_sale.get(p.id), first_move.get(p.id)) if d is not None), default=None)
-        row = Row(p.id, p.name, p.category, p.reorder_level or 0, p.stock_quantity, p.lead_time_days, known, last_sale.get(p.id))
+        row = Row(p.id, p.name, p.category, p.reorder_level or 0, p.stock_quantity, p.lead_time_days, known, last_sale.get(p.id),
+                  godown=int(godown.get(p.id, 0)), in_transit=int(transit.get(p.id, 0) or 0))
         _demand(row, sold.get(p.id, {}), start, t)
         _stock(row, t)
         rows.append(row)
@@ -257,7 +265,9 @@ def _stock(row: Row, t: date) -> None:
 # ------------------------------------------------------------------ the five views
 
 def base(row: Row) -> dict:
+    # "stock" is the Store shelf (what billing can sell); the Godown and goods in transit are reported separately
     return {"product_id": row.product_id, "name": row.name, "category": row.category, "stock": row.stock,
+            "store_stock": row.stock, "godown_stock": row.godown, "in_transit": row.in_transit,
             "reorder_level": row.reorder_level}
 
 
@@ -301,7 +311,34 @@ def stockout(rows: list[Row], risk: str | None = None) -> list[dict]:
 
 
 def reorder_row(r: Row) -> dict | None:
-    """A suggestion for a counted product that has reached its reorder point, or None."""
+    """What to do about a product whose Store shelf is low: move units from the Godown when it has them (no supplier
+    order needed), otherwise a supplier order sized on everything the shop holds (Store + Godown + in transit)."""
+    if r.stock is None:
+        return None
+    store_short = r.stock <= 0 or (r.reorder_level and r.stock <= r.reorder_level) or r.risk in ("critical", "high")
+    if store_short and r.godown > 0:
+        target = (math.ceil(r.rate * (r.lead_time + REVIEW_DAYS) + r.safety_stock()) if r.forecast_available and r.rate
+                  else max(r.reorder_level * 2, 1))
+        qty = max(1, min(r.godown, target - max(r.stock, 0)))
+        return {**base(r), "action": "transfer_from_godown", "average_daily_demand": r1(r.rate), "suggested_quantity": qty,
+                "reorder_point": r.reorder_level, "safety_stock": None, "lead_time_days": 0, "lead_time_assumed": False,
+                "coverage_after_days": r1((max(r.stock, 0) + qty) / r.rate) if r.rate else None, "confidence": r.confidence,
+                "completeness": "complete", "risk": r.risk, "assumptions": [],
+                "reason": f"The Store has {max(r.stock, 0)} on the shelf and the Godown holds {r.godown}: move {qty} to the Store "
+                          "(a transfer, no supplier order needed)."}
+    if r.godown or r.in_transit:   # size a supplier order on everything the shop already holds
+        import dataclasses
+        whole = dataclasses.replace(r, stock=r.stock + r.godown + r.in_transit)
+        s = _supplier_row(whole)
+        if s is not None:
+            s.update(base(r))
+            s["reason"] += f" (Counts {r.godown} in the Godown and {r.in_transit} in transit.)"
+        return s
+    return _supplier_row(r)
+
+
+def _supplier_row(r: Row) -> dict | None:
+    """A supplier-order suggestion for a counted product that has reached its reorder point, or None."""
     if r.stock is None:
         return None
     on_hand = max(r.stock, 0)
@@ -312,7 +349,7 @@ def reorder_row(r: Row) -> dict | None:
         why = "Out of stock" if r.stock <= 0 else f"At or below the reorder level of {r.reorder_level}"
         detail = (f"not enough sales history ({r.observed_days} of {MIN_FORECAST_DAYS} days) to size an order"
                   if not r.forecast_available else "no sales in the analysis period, so there is no demand to size an order from")
-        return {**base(r), "average_daily_demand": r1(r.rate), "suggested_quantity": None, "reorder_point": r.reorder_level,
+        return {**base(r), "action": "order_from_supplier", "average_daily_demand": r1(r.rate), "suggested_quantity": None, "reorder_point": r.reorder_level,
                 "safety_stock": None, "lead_time_days": r.lead_time, "lead_time_assumed": r.lead_time_days is None,
                 "coverage_after_days": None, "confidence": r.confidence, "completeness": "incomplete",
                 "reason": f"{why}; {detail}. Decide the quantity manually.", "assumptions": [n for n in [note] if n],
@@ -335,7 +372,7 @@ def reorder_row(r: Row) -> dict | None:
     assumptions = [n for n in [note] if n]
     if r.confidence == "low":
         assumptions.append("Little sales history: safety stock is 3 days of average demand.")
-    return {**base(r), "average_daily_demand": r1(r.rate), "suggested_quantity": qty, "reorder_point": rop,
+    return {**base(r), "action": "order_from_supplier", "average_daily_demand": r1(r.rate), "suggested_quantity": qty, "reorder_point": rop,
             "safety_stock": safety, "lead_time_days": L, "lead_time_assumed": r.lead_time_days is None,
             "coverage_after_days": r1((on_hand + qty) / r.rate), "confidence": r.confidence,
             "completeness": "assumed_lead_time" if r.lead_time_days is None else "complete",

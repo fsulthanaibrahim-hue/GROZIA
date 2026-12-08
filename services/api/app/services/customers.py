@@ -39,7 +39,7 @@ LIMITS = {"name": 200, "email": 254, "address": 300, "city": 100, "state": 100, 
 CONTACT_FIELDS = ("name", "phone", "email", "address", "city", "state", "country", "postal_code", "date_of_birth", "notes")
 LABELS = {"name": "Full name", "phone": "Mobile number", "email": "Email address", "address": "Address",
           "city": "Place / city", "state": "State", "country": "Country", "postal_code": "PIN / postal code",
-          "date_of_birth": "Date of birth", "notes": "Customer notes", "credit_limit": "Credit limit"}
+          "date_of_birth": "Date of birth", "notes": "Customer notes", "credit_limit": "Credit limit", "credit_days": "Credit days"}
 
 
 # ----------------------------------------------------------------------------- field rules (used by the schemas)
@@ -158,6 +158,32 @@ def contact(c: models.Customer | None) -> dict | None:
         "created_at": c.created_at.isoformat() if c.created_at else None,
         "updated_at": c.updated_at.isoformat() if c.updated_at else None,
     }
+
+
+def address_line(c: models.Customer | None) -> str | None:
+    """Street, city, state PIN, country on one line (bills and receipts); None when no address is recorded."""
+    if c is None or not (c.address or c.city or c.state or c.postal_code):  # a country alone is not an address
+        return None
+    region = " ".join(x for x in (c.state, c.postal_code) if x)
+    parts = [x for x in (c.address, c.city, region, c.country) if x]
+    return ", ".join(parts) or None
+
+
+def search_filter(term: str):
+    """The customer search every screen uses (Customers directory, Billing): digits match the mobile number (a +91 / 0
+    prefix is ignored); anything else matches the name or the email. None when there is nothing to search for."""
+    term = (term or "").strip()
+    if not term:
+        return None
+    digits = re.sub(r"\D", "", term)
+    if digits and not re.search(r"[A-Za-z@]", term):
+        if len(digits) > 10 and digits.startswith("91"):
+            digits = digits[2:]
+        elif len(digits) == 11 and digits.startswith("0"):
+            digits = digits[1:]
+        return models.Customer.phone.like(f"%{digits}%")
+    like = f"%{term}%"
+    return models.Customer.name.ilike(like) | models.Customer.email.ilike(like.lower())
 
 
 def describe_changes(changed: list[str]) -> str:

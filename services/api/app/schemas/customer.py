@@ -76,6 +76,7 @@ class CustomerCreate(_Details):
     name: str
     phone: str
     credit_limit: float = Field(default=0, ge=0, le=10_000_000)
+    credit_days: int = Field(default=30, ge=0, le=365)  # days to pay a bill sold on account
 
     @field_validator("name", mode="before")
     @classmethod
@@ -111,6 +112,7 @@ class CustomerContactUpdate(_Details):
 class CustomerUpdate(CustomerContactUpdate):
     """Partial update from the Customers page (contact details and credit limit)."""
     credit_limit: Optional[float] = Field(default=None, ge=0, le=10_000_000)
+    credit_days: Optional[int] = Field(default=None, ge=0, le=365)
 
 
 class CreditCustomerIn(BaseModel):

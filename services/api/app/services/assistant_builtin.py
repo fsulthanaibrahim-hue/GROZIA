@@ -134,6 +134,14 @@ def plan(db: Session, acc: A.Access, question: str, prior: list[dict]):
         key, p = period(q, "today")
         key = key if key in ("today", "yesterday", "this_week", "last_week", "this_month", "last_month") else "today"
         return "tool", "get_business_overview", {"period": key}, p["label"]
+    if has(q, "supplier", "vendor", "payable", "how much do we owe", "purchase invoice", "purchases from"):
+        name = next((v.company_name for v in db.query(models.Vendor).all() if v.company_name.lower() in q), None)
+        return "tool", "get_vendors_and_purchases", {**({"query": name} if name else {}),
+                                                     **({"only_outstanding": True} if has(q, "owe", "outstanding", "due", "overdue", "payable") else {})}, ""
+    if has(q, "damage", "damaged", "breakage", "write-off", "written off", "write off"):
+        return "tool", "get_damage_and_loss", {"status": "pending" if has(q, "pending", "waiting", "approve") else "all"}, ""
+    if has(q, "godown", "warehouse", "back store", "transfer"):
+        return "tool", "get_godown_and_store", {**({"product": product} if product else {})}, ""
     if has(q, "expense", "spend", "spent", "cost us"):
         _, p = period(q, "this_month")
         return "tool", "get_expense_analysis", rng(p), p["label"]
@@ -190,7 +198,8 @@ def plan(db: Session, acc: A.Access, question: str, prior: list[dict]):
         return "tool", "search_products", {"query": product}, ""
     if has(q, "what about", "how about", "tell me about", "stock of", "details of"):
         return "text", "I couldn't find that product in the catalogue. Check the name, or ask \"Show all products\" to see the list."
-    return "text", ("I'm not sure I understood that. I can answer questions like these:\n"
+    return "text", ("I'm not sure I understood that. Full AI conversation is off until an AI key is configured for GROZIA, "
+                    "so I answer common questions straight from the shop's records. I can answer questions like these:\n"
                     + "\n".join(f"- {s}" for s in A.suggestions(acc, None, 5)))
 
 
@@ -297,8 +306,10 @@ def fmt_reorder(d: dict, _label: str) -> str:
     if not d["items"]:
         return "No product has reached its reorder point."
     return "Products to reorder:\n" + "\n".join(
-        f"- {i['name']}: {i['stock']} in stock, reorder point {i['reorder_point']} - " +
-        (f"order {i['suggested_quantity']}" if i["suggested_quantity"] is not None else f"quantity not calculable: {i['reason']}")
+        f"- {i['name']}: {i['stock']} in the Store, {i.get('godown_stock', 0)} in the Godown"
+        + (f", {i['in_transit']} in transit" if i.get("in_transit") else "") + f", reorder point {i['reorder_point']} - " +
+        (f"move {i['suggested_quantity']} from the Godown to the Store" if i.get("action") == "transfer_from_godown"
+         else f"order {i['suggested_quantity']}" if i["suggested_quantity"] is not None else f"quantity not calculable: {i['reason']}")
         for i in d["items"])
 
 
@@ -306,7 +317,8 @@ def fmt_stockout(d: dict, _label: str) -> str:
     out = []
     if d["items"]:
         out.append("Likely to run out:\n" + "\n".join(
-            f"- {i['name']}: {i['stock']} in stock, " + (f"about {i['days_until_stockout']} days left" if i["days_until_stockout"] else "out of stock now")
+            f"- {i['name']}: {i['stock']} in the Store" + (f" ({i['godown_stock']} more in the Godown)" if i.get("godown_stock") else "") + ", "
+            + (f"about {i['days_until_stockout']} days left" if i["days_until_stockout"] else "out of stock now")
             for i in d["items"]))
     else:
         out.append("No product has a predicted run-out date in that time.")
@@ -468,7 +480,41 @@ def fmt_cash(d: dict, label: str) -> str:
             f"{d['excess']} excess; net difference {inr(d['net_difference'])}. {d['unverified_count']} day(s) with cash sales not verified.")
 
 
-FORMAT = {"get_business_overview": fmt_overview, "get_sales_summary": fmt_sales, "get_financial_summary": fmt_financial,
+def fmt_vendors(d: dict, _label: str) -> str:
+    head = f"Owed to suppliers in all: **{inr(d['total_outstanding'])}**" + (
+        f", of which {inr(d['total_overdue'])} is overdue." if d["total_overdue"] else ".")
+    if not d["vendors"]:
+        return head + "\nNo supplier matches that question."
+    rows = [f"- {v['vendor']}: purchases {inr(v['total_purchases'])}, paid {inr(v['total_paid'])}, outstanding {inr(v['outstanding'])}"
+            + (f" ({v['overdue_invoices']} overdue invoice(s), {inr(v['overdue_amount'])})" if v["overdue_invoices"] else "")
+            for v in d["vendors"]]
+    return head + "\n" + "\n".join(rows)
+
+
+def fmt_damage(d: dict, _label: str) -> str:
+    t = d["totals"]
+    head = (f"Damage & Loss (Owner-approved reports): cost {inr(t.get('damage_cost_total'))}, confirmed recovery "
+            f"{inr(t.get('confirmed_recovery_total'))}, net loss **{inr(t.get('net_loss_total'))}**.")
+    rows = [f"- {r.get('ref')}: {r.get('product')} x {r.get('quantity')} ({r.get('reason_label')}), {r.get('status')}"
+            + (f", cost {inr(r['cost_value'])}" if r.get("cost_value") is not None else "") for r in d["reports"]]
+    return head + ("\n" + "\n".join(rows) if rows else "\nNo damage reports match.")
+
+
+def fmt_locations(d: dict, _label: str) -> str:
+    out = ["Stock by location:"]
+    for loc in ("store", "godown"):
+        if loc in d:
+            names = [str(i.get("name") or i.get("product") or "") for i in d[loc]["products"][:8]]
+            out.append(f"- {loc.title()}: {d[loc]['total_products']} product(s) with units there"
+                       + (f" ({', '.join(n for n in names if n)})" if any(names) else ""))
+    tr = d.get("recent_transfers") or []
+    if tr:
+        out.append("Recent transfers: " + ", ".join(f"{x.get('ref')} ({x.get('status')})" for x in tr[:5]))
+    return "\n".join(out)
+
+
+FORMAT = {"get_vendors_and_purchases": fmt_vendors, "get_damage_and_loss": fmt_damage, "get_godown_and_store": fmt_locations,
+          "get_business_overview": fmt_overview, "get_sales_summary": fmt_sales, "get_financial_summary": fmt_financial,
           "get_expense_analysis": fmt_expenses, "search_products": fmt_products, "get_reorder_suggestions": fmt_reorder,
           "get_stockout_risks": fmt_stockout, "get_demand_forecast": fmt_forecast, "get_slow_moving": fmt_slow,
           "get_stock_health": fmt_health, "search_bills": fmt_bills, "search_customers": fmt_customers,
@@ -480,7 +526,10 @@ FORMAT = {"get_business_overview": fmt_overview, "get_sales_summary": fmt_sales,
 def answer(db: Session, acc: A.Access, question: str, prior: list[dict]) -> tuple[str, list[dict]]:
     """(answer text, lookups used). Never raises for an unexpected question: it explains what it can answer."""
     from app.services import inventory_answers
-    inv = inventory_answers.answer(db, acc, question, prior, product_in, remembered_product)
+    q = " ".join(question.lower().split())
+    # Damage & Loss (cost, recovery, approvals) for the roles that see that page; others keep the stock-ledger answer
+    damage_q = acc.damage and has(q, "damage", "damaged", "breakage", "write-off", "written off", "write off")
+    inv = None if damage_q else inventory_answers.answer(db, acc, question, prior, product_in, remembered_product)
     if inv is not None:  # stock, expiry and batch questions: plain-English answers with small tables
         return inv
     step = plan(db, acc, question, prior)

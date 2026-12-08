@@ -10,9 +10,12 @@
   POST  /api/purchase-invoices/{iid}/cancel   cancel an unpaid invoice (ledger reversed)   (Owner, Accountant)
   POST  /api/vendors/{id}/payments            record a payment, allocated to invoices      (Owner, Accountant)
   POST  /api/supplier-payments/{pid}/void     void a payment (ledger reversed, kept)       (Owner, Accountant)
-  GET   /api/damage                           internal damage reports (status filter)      (Owner, Store Manager, Accountant)
-  POST  /api/damage                           report damaged stock                         (Owner, Store Manager)
+  GET   /api/damage[?status=&recovery=&vendor_id=&missing_cost=]  damage reports + shared totals  (Owner, Store Manager, Accountant)
+  GET   /api/damage/product/{pid}             the product's costs, selling price, stock and batches for the form
+  POST  /api/damage | /api/damage/batch       report one / several damaged products (once per client_request_id)  (Owner, Store Manager)
+  GET   /api/damage/{id}                      one report with its recoveries
   POST  /api/damage/{id}/approve | reject     Owner only: stock removed once and written off on approval
+  POST  /api/damage/{id}/recoveries           vendor replacement received (Owner, Store Manager) / compensation (Owner, Accountant)
 Cashiers get 403 everywhere. Payables follow the documents; nobody edits a balance."""
 import re
 import uuid
@@ -30,6 +33,7 @@ from app.api.dependencies import require_role
 from app.db.session import get_db
 from app.schemas.common import check_mobile
 from app.schemas.product import check_image_url
+from app.services import damage
 from app.services import vendors as svc
 from app.services.audit import record
 from app.utils.pagination import PageParams, envelope, page_params, paginate
@@ -225,13 +229,45 @@ class PaymentIn(_In):
     client_request_id: Optional[uuid.UUID] = None
 
 
-class DamageIn(_In):
+REASONS = Literal["accidental_breakage", "spoiled", "storage_damage", "handling_damage", "leakage", "expired", "other"]
+
+
+class DamageLineIn(_In):
+    """One damaged product. Quantities are whole units (GROZIA stock is kept in whole units of the product's unit)."""
     product_id: int
     batch_id: Optional[int] = None
     location: Literal["store", "godown"] = "store"
     quantity: int = Field(ge=1, le=1_000_000)
-    reason: Literal["accidental_breakage", "storage_damage", "handling_damage", "leakage", "expired", "other"]
+    reason: REASONS
     description: Optional[str] = Field(default=None, max_length=500)
+    recovery_type: Literal["own_loss", "vendor_replacement", "vendor_compensation"] = "own_loss"
+    vendor_id: Optional[int] = None
+    expected_quantity: Optional[int] = Field(default=None, ge=1, le=1_000_000)
+    expected_amount: Optional[Decimal] = Field(default=None, ge=0, max_digits=12, decimal_places=2)
+
+
+class DamageIn(DamageLineIn):
+    client_request_id: Optional[uuid.UUID] = None
+
+
+class DamageBatchIn(_In):
+    client_request_id: Optional[uuid.UUID] = None
+    items: list[DamageLineIn] = Field(min_length=1, max_length=50)
+
+
+class RecoveryIn(_In):
+    kind: Literal["replacement", "compensation"]
+    quantity: Optional[int] = Field(default=None, ge=1, le=1_000_000)           # replacement units received
+    location: Literal["store", "godown"] = "godown"                             # where the replacement goods are put
+    batch_number: Optional[str] = Field(default=None, max_length=40)
+    manufactured_on: Optional[date] = None
+    expires_on: Optional[date] = None
+    amount: Optional[Decimal] = Field(default=None, gt=0, max_digits=12, decimal_places=2)   # compensation received
+    method: Optional[Literal["cash", "bank", "upi", "credit_note"]] = None
+    reference: Optional[str] = Field(default=None, max_length=80)
+    received_on: Optional[date] = None
+    note: Optional[str] = Field(default=None, max_length=300)
+    client_request_id: Optional[uuid.UUID] = None
 
 
 class ReasonIn(_In):
@@ -286,6 +322,7 @@ def create_vendor(body: VendorCreateIn, db: Session = Depends(get_db), user: dic
 def get_vendor(vid: int, db: Session = Depends(get_db), user: dict = Depends(VIEW)):
     out = svc.serialize_vendor(db, svc.get_vendor(db, vid), full=True)
     out["can_edit"] = user.get("role") in ("Owner", "Accountant")
+    out["damage_claims"] = damage.vendor_claims(db, vid)   # replacement / compensation expected, received, pending
     return out
 
 
@@ -396,28 +433,74 @@ def vendor_products(vid: int, search: str = Query(default="", max_length=80), p:
 # -------------------------------------------------------------------------------------------------------- damage
 
 @router.get("/api/damage")
-def list_damage(status: Optional[Literal["pending", "approved", "rejected"]] = None, p: PageParams | None = Depends(page_params),
+def list_damage(status: Optional[Literal["pending", "approved", "rejected"]] = None,
+                recovery: Optional[Literal["own_loss", "vendor_replacement", "vendor_compensation", "open"]] = None,
+                vendor_id: Optional[int] = None, missing_cost: bool = False, p: PageParams | None = Depends(page_params),
                 db: Session = Depends(get_db), user: dict = Depends(VIEW)):
     DR = models.DamageReport
     q = db.query(DR)
     if status:
         q = q.filter(DR.status == status)
-    rows, total, p = paginate(q.order_by((DR.status == "pending").desc(), DR.reported_at.desc()), p or PageParams(1, 20))
-    return envelope([svc.serialize_damage(db, r) for r in rows], total, p, totals=svc.damage_totals(db),
-                    can_report=user.get("role") in ("Owner", "Store Manager"), can_decide=user.get("role") == "Owner")
+    if recovery == "open":
+        q = q.filter(DR.recovery_type != "own_loss", DR.status != "rejected")
+    elif recovery:
+        q = q.filter(DR.recovery_type == recovery)
+    if vendor_id is not None:
+        q = q.filter(DR.vendor_id == vendor_id)
+    if missing_cost:
+        q = q.filter(DR.status != "rejected", ((DR.status == "approved") & DR.cost_value.is_(None)) | ((DR.status == "pending") & DR.unit_cost.is_(None)))
+    rows, total, p = paginate(q.order_by((DR.status == "pending").desc(), DR.reported_at.desc(), DR.id.desc()), p or PageParams(1, 20))
+    role = user.get("role")
+    return envelope(damage.serialize_many(db, rows), total, p, totals=damage.totals(db),
+                    can_report=role in ("Owner", "Store Manager"), can_decide=role == "Owner",
+                    can_receive_replacement=role in ("Owner", "Store Manager"), can_record_compensation=role in ("Owner", "Accountant"))
+
+
+@router.get("/api/damage/product/{pid}")
+def damage_product(pid: int, db: Session = Depends(get_db), user: dict = Depends(VIEW)):
+    """The product's real details for the damage form: costs, selling price, stock and batches per location."""
+    return damage.product_info(db, pid)
 
 
 @router.post("/api/damage", status_code=201)
 def report_damage(body: DamageIn, db: Session = Depends(get_db), user: dict = Depends(VIEW)):
-    r = svc.report_damage(db, user, body)
+    rows, _ = damage.report(db, user, [body], body.client_request_id)
     db.commit()
-    return svc.serialize_damage(db, r)
+    return damage.serialize(db, rows[0])
+
+
+@router.post("/api/damage/batch", status_code=201)
+def report_damage_batch(body: DamageBatchIn, db: Session = Depends(get_db), user: dict = Depends(VIEW)):
+    """Several damaged products in one submission, saved all or nothing (and only once per client_request_id)."""
+    rows, created = damage.report(db, user, body.items, body.client_request_id)
+    db.commit()
+    items = damage.serialize_many(db, rows)
+    known = [i["cost_value"] for i in items if i["cost_value"] is not None]
+    return {"created": created, "items": items,
+            "totals": {"damage_cost": float(svc.money(sum(map(Decimal, map(str, known))))), "missing_cost_lines": len(items) - len(known),
+                       "potential_sales_value": float(svc.money(sum(Decimal(str(i["potential_sales_value"] or 0)) for i in items)))}}
+
+
+@router.get("/api/damage/{rid}")
+def get_damage(rid: int, db: Session = Depends(get_db), user: dict = Depends(VIEW)):
+    r = db.get(models.DamageReport, rid)
+    if r is None:
+        raise HTTPException(status_code=404, detail="Damage report not found")
+    return damage.serialize(db, r, recoveries=True)
+
+
+@router.post("/api/damage/{rid}/recoveries", status_code=201)
+def record_recovery(rid: int, body: RecoveryIn, db: Session = Depends(get_db), user: dict = Depends(VIEW)):
+    """Vendor replacement goods or compensation actually received (never a pending promise)."""
+    damage.record_recovery(db, user, rid, body)
+    db.commit()
+    return damage.serialize(db, db.get(models.DamageReport, rid), recoveries=True)
 
 
 @router.post("/api/damage/{rid}/{action}")
 def decide_damage(rid: int, action: Literal["approve", "reject"], body: DecisionIn, db: Session = Depends(get_db), user: dict = Depends(VIEW)):
     if action == "reject" and not (body.note and len(body.note) >= 3):
         raise HTTPException(status_code=422, detail="Give the reason for rejecting it")
-    r = svc.decide_damage(db, user, rid, action == "approve", body.note)
+    r = damage.decide(db, user, rid, action == "approve", body.note)
     db.commit()
-    return svc.serialize_damage(db, r)
+    return damage.serialize(db, r)

@@ -47,7 +47,7 @@ def test_received_stock_and_opening_stock(shop):
     mfg = TODAY - timedelta(days=3)
     for expiry, ok in ((TODAY + timedelta(days=30), True), (mfg, False), (mfg - timedelta(days=1), False)):
         r = o.post(f"/api/inventory/products/{shop['pid']}/stock",
-                   json={"kind": "received", "quantity": 5, "manufactured_on": str(mfg), "expires_on": str(expiry)})
+                   json={"kind": "received", "unit_cost": 10, "quantity": 5, "manufactured_on": str(mfg), "expires_on": str(expiry)})
         assert r.status_code == (200 if ok else 422), (expiry, r.text)
     r = o.post("/api/products", json={"name": "Curd", "category": "Dairy", "price": 30,
                                       "opening_stock": {"quantity": 5, "manufactured_on": str(mfg), "expires_on": str(mfg)}})

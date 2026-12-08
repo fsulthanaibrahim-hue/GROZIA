@@ -12,3 +12,4 @@ alembic
 anthropic>=2.12,<3  # SDK 2.x: refusal fallbacks, structured outputs, httpx2
 reportlab
 openpyxl
+celery[redis]>=5.4,<6

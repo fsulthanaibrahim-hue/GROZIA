@@ -10,17 +10,20 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from fastapi import Depends, HTTPException
 from sqlalchemy import func
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session, object_session, selectinload
 
 from app import models
 from app.api.dependencies import require_any_page
 from app.schemas import MOBILE_ERROR, MOBILE_RE
-from app.services.customers import contact  # the same customer details on every screen
+from app.services.customers import address_line, contact  # the same customer details on every screen
 
 CENT = Decimal("0.01")
 
 
 PHONE_ERROR = "Enter a valid 10-digit mobile number"
+
+
+D0 = Decimal("0")
 
 
 def money(value) -> Decimal:
@@ -77,6 +80,31 @@ def included_gst(amount: Decimal, rate: Decimal | None) -> Decimal | None:
     return money(amount * rate / (Decimal(100) + rate))
 
 
+def price_lines(products: dict[int, "models.Product"], items, bill_discount: Decimal) -> dict:
+    """Price a cart from the database - THE calculation used by checkout and by the till's live quote:
+    unit price = the product's selling price (GST included), line = unit x quantity - its discount, bill discount
+    shared over the lines in proportion (allocate_bill_discount), GST = the GST contained in each line after its share
+    (included_gst; None when the product has no GST rate - never guessed). Raises 422 for a discount above its amount."""
+    lines, subtotal, line_discounts = [], Decimal("0"), Decimal("0")
+    for item in items:
+        p = products[item.product_id]
+        unit = money(p.price)
+        gross = money(unit * item.quantity)
+        disc = money(item.discount)
+        if disc > gross:
+            raise HTTPException(status_code=422, detail=f"Discount on {p.name} is more than its price")
+        subtotal += gross
+        line_discounts += disc
+        lines.append((p, unit, item.quantity, disc, gross - disc, p.gst_rate))
+    bill_discount = money(bill_discount)
+    if bill_discount > subtotal - line_discounts:
+        raise HTTPException(status_code=422, detail="Bill discount is more than the bill amount")
+    shares = allocate_bill_discount([ln[4] for ln in lines], bill_discount)
+    taxes = [included_gst(ln[4] - share, ln[5]) for ln, share in zip(lines, shares)]
+    return {"lines": lines, "shares": shares, "taxes": taxes, "subtotal": subtotal, "line_discounts": line_discounts,
+            "bill_discount": bill_discount, "total": subtotal - line_discounts - bill_discount}
+
+
 def tax_summary(b: models.Bill) -> dict:
     """GST breakup by rate (CGST + SGST halves) for a GST-inclusive bill."""
     shares = allocate_bill_discount([i.line_total for i in b.items], b.bill_discount)
@@ -128,6 +156,11 @@ def change_due(b: models.Bill):
 def serialize_bill(b: models.Bill) -> dict:
     tendered = b.amount_tendered
     paid = b.payment_status == "paid"
+    credit = money(b.credit_amount or 0)
+    owed = D0
+    if paid and credit > 0:
+        from app.services.customer_accounts import bill_allocated
+        owed = credit - bill_allocated(object_session(b), b.id)
     return {
         "id": b.id,
         "bill_number": bill_number(b.id),
@@ -137,8 +170,10 @@ def serialize_bill(b: models.Bill) -> dict:
         "payment_status": b.payment_status,
         # what was collected and what is still owed (customer_credit.py has the rules): a confirmed payment covers the bill
         # a cancelled bill was paid back in full: nothing collected, nothing owed
-        "amount_paid": float(b.total) if paid else 0.0,
-        "balance_due": 0.0,
+        "amount_paid": float(money(b.total) - owed) if paid else 0.0,
+        "balance_due": float(owed),
+        "credit_amount": float(credit),  # put on the customer's account at the till (sold on credit)
+        "due_date": b.due_date.isoformat() if b.due_date else None,
         "amount_tendered": float(tendered) if tendered is not None else None,
         "change_due": change_due(b),
         "payment_reference": b.payment_reference,
@@ -152,7 +187,11 @@ def serialize_bill(b: models.Bill) -> dict:
         "discount_total": float(b.discount_total),
         "total": float(b.total),
         "item_count": sum(i.quantity for i in b.items),
-        "customer": {"id": b.customer.id, "name": b.customer.name, "phone": b.customer.phone, "email": b.customer.email}
+        # The linked customer's current details (bills store only customer_id; see services/customers.py).
+        "customer": {"id": b.customer.id, "name": b.customer.name, "phone": b.customer.phone, "email": b.customer.email,
+                     "address": b.customer.address, "city": b.customer.city, "state": b.customer.state,
+                     "country": b.customer.country, "postal_code": b.customer.postal_code,
+                     "address_line": address_line(b.customer)}
         if b.customer else None,
         "items": [
             {
@@ -199,9 +238,16 @@ def customer_stats(db: Session, customer_ids: list[int]) -> dict[int, dict]:
 
 
 def serialize_customer(c: models.Customer, stats: dict) -> dict:
+    account = {"outstanding": 0.0, "overdue": 0.0, "available_credit": 0.0}
+    if c.credit_limit and c.credit_limit > 0:  # a credit customer: what the till may still put on their account
+        from app.services.customer_accounts import totals
+        t = totals(object_session(c), c)
+        account = {k: t[k] for k in account}
     return {
         **contact(c),
         "credit_limit": float(c.credit_limit or 0),
+        "credit_days": c.credit_days,
+        **account,
         "member_since": c.created_at.isoformat() if c.created_at else None,
         **stats,
     }
@@ -254,9 +300,15 @@ def check_stock(db: Session, items) -> None:
         if want[pid] > sellable:
             short.append((name, sellable, int(expired.get(pid, 0))))
     if short:
+        # The Godown is never sold from: when it holds more, say so (a Store Manager moves it to the Store first)
+        from app.services import locations
+        g = locations.godown_quantities(db, [pid for pid, name, _ in rows if name in {s[0] for s in short}])
+        gnames = {name for pid, name, _ in rows if g.get(pid, 0) > 0}
         parts = [f"{name}: {'out of stock' if left == 0 else f'only {left} left'}" + (f" ({gone} expired, not for sale)" if gone else "")
                  for name, left, gone in short]
-        raise HTTPException(status_code=409, detail="Not enough stock. " + "; ".join(parts) + ". Reduce the quantity and try again.")
+        hint = (" Additional stock of " + ", ".join(sorted(gnames)) + " is in the Godown: request a transfer to the Store."
+                if gnames else "")
+        raise HTTPException(status_code=409, detail="Not enough stock. " + "; ".join(parts) + ". Reduce the quantity and try again." + hint)
 
 
 def replayed_checkout(db: Session, bill: models.Bill) -> dict:
