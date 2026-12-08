@@ -12,7 +12,7 @@ import { OperationsPanel } from '@/components/operations';
 import { fetchShared, inr } from '@/lib/billing';
 import { AIInsights } from '@/components/ai-insights';
 import { FinancialOverview } from '@/components/financial-overview';
-import { BarChart } from '@/components/charts';
+import { BarChart, SERIES } from '@/components/charts';
 import { Card, FOCUS_RING, StatCard } from '@/components/ui';
 import { hardRedirect } from '@/lib/navigation';
 import { CashierDashboard, CashierDay } from '@/components/cashier-dashboard';
@@ -59,17 +59,17 @@ function Hero({ email, role, pages }: { email: string; role: string; pages: stri
     { page: 'customers', href: '/customers', label: 'Customers', icon: Users },
   ].filter(a => pages.includes(a.page)).slice(0, 3);
   return (
-    <section aria-labelledby="welcome-h" className="animate-rise relative mb-6 overflow-hidden rounded-3xl bg-[#17261F] text-white shadow-[var(--shadow-card)]">
+    <section aria-labelledby="welcome-h" className="animate-rise relative mb-6 overflow-hidden rounded-3xl bg-inverse text-white shadow-[var(--shadow-card)]">
       <Image src="/images/hero-produce.webp" alt="" fill sizes="(max-width: 1280px) 100vw, 1200px" loading="eager" fetchPriority="high"
         className="object-cover object-center" />
-      {/* green wash keeps the text readable over the produce photo */}
-      <div aria-hidden="true" className="absolute inset-0 bg-gradient-to-r from-[#17261F] via-[#17261F]/88 to-[#17261F]/35" />
-      <div className="relative px-6 py-8 sm:px-10 sm:py-10">
+      {/* dark wash keeps the text readable over the produce photo (dark in both themes) */}
+      <div aria-hidden="true" className="absolute inset-0 bg-gradient-to-r from-inverse via-inverse/88 to-inverse/35" />
+      <div className="relative px-6 py-8 sm:px-10 sm:py-9">
         <p className="flex flex-wrap items-center gap-2 text-sm text-white/75">
           <CalendarDays size={15} aria-hidden="true" /> {today}
-          {role && <span className="rounded-full bg-[#F2B705] px-2.5 py-0.5 text-xs font-bold text-[#17261F]">{role}</span>}
+          {role && <span className="rounded-full bg-white px-2.5 py-0.5 text-xs font-bold text-secondary">{role}</span>}
         </p>
-        <h1 id="welcome-h" className="font-display mt-3 max-w-2xl text-3xl font-extrabold leading-tight tracking-tight sm:text-5xl">
+        <h1 id="welcome-h" className="font-display mt-3 max-w-2xl text-3xl font-extrabold leading-[1.1] tracking-tight sm:text-[2.6rem]">
           Welcome back, {nameFrom(email)}
         </h1>
         <p className="mt-3 max-w-xl text-white/80 sm:text-lg">
@@ -79,8 +79,8 @@ function Hero({ email, role, pages }: { email: string; role: string; pages: stri
           <div className="mt-6 flex flex-wrap gap-2.5">
             {actions.map(({ href, label, icon: Icon, primary }) => (
               <Link key={href} href={href}
-                className={`inline-flex min-h-[44px] items-center gap-2 rounded-xl px-4 font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F2B705] ${
-                  primary ? 'bg-[#F2B705] text-[#17261F] hover:bg-[#FFC928]' : 'bg-white/12 text-white ring-1 ring-white/25 hover:bg-white/20'}`}>
+                className={`inline-flex min-h-[44px] items-center gap-2 rounded-xl px-4 font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${
+                  primary ? 'bg-primary text-on-primary shadow-sm hover:bg-primary-hover' : 'bg-white/12 text-white ring-1 ring-white/25 hover:bg-white/20'}`}>
                 <Icon size={18} aria-hidden="true" /> {label}
               </Link>
             ))}
@@ -102,21 +102,21 @@ function ModuleTiles({ pages }: { pages: string[] }) {
   if (tiles.length === 0) return null;
   return (
     <section aria-labelledby="modules-h" className="mt-8">
-      <h2 id="modules-h" className="font-display mb-3 text-xl font-semibold">Go to</h2>
+      <h2 id="modules-h" className="font-display mb-3 text-lg font-semibold tracking-tight">Go to</h2>
       <ul className={`grid gap-4 sm:grid-cols-2 ${tiles.length >= 4 ? 'lg:grid-cols-4' : tiles.length === 3 ? 'lg:grid-cols-3' : ''}`}>
         {tiles.map((t, i) => (
           <li key={t.href}>
-            <Link href={t.href} className={`group block overflow-hidden rounded-2xl border border-[#17261F]/10 bg-white shadow-[var(--shadow-card)] transition hover:-translate-y-0.5 hover:border-[#17261F]/25 ${FOCUS_RING}`}>
-              <div className="relative aspect-[16/9] overflow-hidden bg-[#E3F2E8]">
+            <Link href={t.href} className={`group block overflow-hidden rounded-2xl border border-ink/8 bg-surface shadow-[var(--shadow-card)] transition duration-200 hover:-translate-y-0.5 hover:border-ink/18 hover:shadow-[var(--shadow-raise)] ${FOCUS_RING}`}>
+              <div className="relative aspect-[16/9] overflow-hidden bg-success-soft">
                 <Image src={t.img} alt="" fill sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 300px" loading={i === 0 ? 'eager' : 'lazy'}
                   className="object-cover transition duration-300 group-hover:scale-[1.03]" />
               </div>
               <div className="flex items-center justify-between gap-2 p-4">
                 <div>
                   <p className="font-display text-lg font-semibold">{t.title}</p>
-                  <p className="text-sm text-[#17261F]/60">{t.text}</p>
+                  <p className="text-sm text-ink/60">{t.text}</p>
                 </div>
-                <ArrowRight size={18} className="shrink-0 text-[#1F7A4D] transition group-hover:translate-x-0.5" aria-hidden="true" />
+                <ArrowRight size={18} className="shrink-0 text-success transition group-hover:translate-x-0.5" aria-hidden="true" />
               </div>
             </Link>
           </li>
@@ -127,22 +127,22 @@ function ModuleTiles({ pages }: { pages: string[] }) {
 }
 
 function Notice({ tone, title, children, action }: { tone: 'warn' | 'good' | 'info'; title: string; children: React.ReactNode; action?: React.ReactNode }) {
-  const look = { warn: ['bg-[#FFF6DD] ring-[#F2B705]/40', 'text-[#8A5A00]', AlertTriangle], good: ['bg-[#E3F2E8] ring-[#1F7A4D]/25', 'text-[#1F7A4D]', CheckCircle2],
-    info: ['bg-white ring-[#17261F]/10', 'text-[#17261F]/60', Clock] } as const;
+  const look = { warn: ['bg-warn-soft ring-accent/40', 'text-warn-strong', AlertTriangle], good: ['bg-success-soft ring-success/25', 'text-success', CheckCircle2],
+    info: ['bg-surface ring-ink/10', 'text-ink/60', Clock] } as const;
   const [box, icon, Icon] = look[tone];
   return (
     <div className={`mb-6 flex flex-wrap items-start gap-4 rounded-2xl p-5 ring-1 ${box}`}>
       <Icon size={22} className={`mt-0.5 shrink-0 ${icon}`} aria-hidden="true" />
       <div className="min-w-0 flex-1">
         <p className="font-display text-lg font-semibold">{title}</p>
-        <p className="mt-0.5 text-[#17261F]/70">{children}</p>
+        <p className="mt-0.5 text-ink/70">{children}</p>
       </div>
       {action}
     </div>
   );
 }
 
-const actionLink = `inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-[#17261F] px-4 text-sm font-semibold text-white transition hover:bg-[#25392F] ${FOCUS_RING}`;
+const actionLink = `inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-on-primary transition hover:bg-primary-hover ${FOCUS_RING}`;
 
 /** Owner and Store Manager: real week figures, a 7-day chart (with its table) and store counts. */
 function StoreOverview({ s, showCustomers }: { s: SalesStats; showCustomers: boolean }) {
@@ -167,17 +167,17 @@ function StoreOverview({ s, showCustomers }: { s: SalesStats; showCustomers: boo
         <StatCard label="Open complaints" value={s.open_complaints} icon={MessageSquareWarning} tone={s.open_complaints ? 'bad' : 'neutral'} href="/complaints" />
       </dl>
       {days.length > 0 && (
-        <Card title="Sales in the last 7 days" className="mb-6" actions={<span className="text-sm text-[#17261F]/60">Total {inr(s.sales_last_7_days)}</span>}>
+        <Card title="Sales in the last 7 days" className="mb-6" actions={<span className="text-sm text-ink/60">Total {inr(s.sales_last_7_days)}</span>}>
           {days.every(d => d.sales === 0)
-            ? <p className="py-6 text-center text-sm text-[#17261F]/60">No sales in the last 7 days yet.</p>
+            ? <p className="py-6 text-center text-sm text-ink/60">No sales in the last 7 days yet.</p>
             : <BarChart ariaLabel="Sales per day for the last 7 days" format={inr} height={220}
-                groups={days.map(d => ({ label: label(d.date), values: [d.sales] }))} series={[{ name: 'Sales', color: '#1F7A4D' }]} />}
+                groups={days.map(d => ({ label: label(d.date), values: [d.sales] }))} series={[{ name: 'Sales', color: SERIES[0] }]} />}
           <details className="mt-3 text-sm">
-            <summary className={`cursor-pointer font-semibold text-[#17261F]/70 ${FOCUS_RING}`}>Show as a table</summary>
+            <summary className={`cursor-pointer font-semibold text-ink/70 ${FOCUS_RING}`}>Show as a table</summary>
             <table className="mt-2 w-full text-left tabular-nums">
-              <thead><tr className="text-xs text-[#17261F]/55"><th className="py-1.5 font-medium">Day</th><th className="py-1.5 text-right font-medium">Bills</th><th className="py-1.5 text-right font-medium">Sales</th></tr></thead>
+              <thead><tr className="text-xs text-ink/55"><th className="py-1.5 font-medium">Day</th><th className="py-1.5 text-right font-medium">Bills</th><th className="py-1.5 text-right font-medium">Sales</th></tr></thead>
               <tbody>{days.map(d => (
-                <tr key={d.date} className="border-t border-[#17261F]/8"><td className="py-1.5">{label(d.date)}</td><td className="py-1.5 text-right">{d.bills}</td><td className="py-1.5 text-right">{inr(d.sales)}</td></tr>
+                <tr key={d.date} className="border-t border-ink/8"><td className="py-1.5">{label(d.date)}</td><td className="py-1.5 text-right">{d.bills}</td><td className="py-1.5 text-right">{inr(d.sales)}</td></tr>
               ))}</tbody>
             </table>
           </details>
@@ -238,13 +238,13 @@ export default function DashboardPage() {
   }, [attempt]);
 
   return (
-    <div className="min-h-full bg-[#EAEFE7] px-4 py-6 text-[#17261F] sm:px-8 sm:py-8">
+    <div className="min-h-full bg-canvas px-4 pb-12 pt-6 text-ink sm:px-6 lg:px-8 lg:pt-8">
       <div className="mx-auto max-w-6xl">
         <Hero email={email} role={role} pages={pages} />
 
         {loading ? (
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4" aria-busy="true" aria-label="Loading your figures">
-            {Array.from({ length: 4 }, (_, i) => <div key={i} className="h-28 animate-pulse rounded-2xl bg-white/70" />)}
+            {Array.from({ length: 4 }, (_, i) => <div key={i} className="h-28 skeleton rounded-2xl ring-1 ring-ink/5" />)}
           </div>
         ) : (
           <>
@@ -284,7 +284,7 @@ export default function DashboardPage() {
             )}
 
             {!['Owner', 'Store Manager', 'Accountant', 'Cashier'].includes(role) && (
-              <p className="text-[#17261F]/65">User role not recognized.</p>
+              <p className="text-ink/65">User role not recognized.</p>
             )}
           </>
         )}

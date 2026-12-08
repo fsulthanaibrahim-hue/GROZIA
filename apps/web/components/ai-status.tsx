@@ -18,12 +18,12 @@ export type AIStatus = {
 };
 
 const LOOK: Record<AIStatusCode, { icon: typeof CheckCircle2; className: string }> = {
-  CONNECTED: { icon: CheckCircle2, className: 'bg-[#1baf7a]/12 text-[#0E6B48]' },
-  CONFIGURED: { icon: CircleDashed, className: 'bg-[#17261F]/8 text-[#17261F]/75' },
-  NOT_CONFIGURED: { icon: KeyRound, className: 'bg-[#17261F]/8 text-[#17261F]/75' },
-  INVALID_KEY: { icon: AlertTriangle, className: 'bg-[#C8321E]/12 text-[#9E2414]' },
-  SERVICE_ERROR: { icon: PlugZap, className: 'bg-[#F2B705]/25 text-[#6B4E00]' },
-  RATE_LIMITED: { icon: Timer, className: 'bg-[#F2B705]/25 text-[#6B4E00]' },
+  CONNECTED: { icon: CheckCircle2, className: 'bg-success/12 text-success-strong' },
+  CONFIGURED: { icon: CircleDashed, className: 'bg-ink/8 text-ink/75' },
+  NOT_CONFIGURED: { icon: KeyRound, className: 'bg-ink/8 text-ink/75' },
+  INVALID_KEY: { icon: AlertTriangle, className: 'bg-danger/12 text-danger-strong' },
+  SERVICE_ERROR: { icon: PlugZap, className: 'bg-accent/25 text-warn-strong' },
+  RATE_LIMITED: { icon: Timer, className: 'bg-accent/25 text-warn-strong' },
 };
 
 export function useAIStatus() {
@@ -74,7 +74,7 @@ export function AIStatusNotice({ context, message, className = '' }: { context: 
   const { status } = useAIStatus();
   if (!status || status.enabled) return null;
   return (
-    <p role="status" className={`rounded-md bg-[#F2B705]/15 px-3 py-2 text-sm text-[#17261F]/85 ${className}`}>
+    <p role="status" className={`rounded-md bg-accent/15 px-3 py-2 text-sm text-ink/85 ${className}`}>
       {message ?? OFFLINE[context]}
     </p>
   );
@@ -83,27 +83,27 @@ export function AIStatusNotice({ context, message, className = '' }: { context: 
 /** Settings: the full status with a check button (the Owner can force a new check with Anthropic). */
 export function AIStatusCard({ canRecheck }: { canRecheck: boolean }) {
   const { status, checking, error, recheck } = useAIStatus();
-  if (!status) return <p className="mt-1 text-sm text-[#17261F]/60">{error || 'Checking status…'}</p>;
+  if (!status) return <p className="mt-1 text-sm text-ink/60">{error || 'Checking status…'}</p>;
   return (
     <div className="mt-1 space-y-2 text-sm">
       <div className="flex flex-wrap items-center gap-2">
         <AIStatusPill status={status} />
-        <span className="text-[#17261F]/60">{status.provider} · {status.model}</span>
+        <span className="text-ink/60">{status.provider} · {status.model}</span>
       </div>
-      <p className="text-[#17261F]/80">{status.message}{status.detail ? ` ${status.detail}` : ''}</p>
-      {status.connected && <p className="text-[#17261F]/65">AI Business Insights, the Dashboard analysis and the AI Assistant use Claude through the server; the key never reaches the browser.</p>}
-      {!status.enabled && <p className="text-[#17261F]/65">{status.chat_note} {status.analysis_note}</p>}
-      {status.admin_help && <p className="rounded-md bg-[#EAEFE7] px-3 py-2 text-xs text-[#17261F]/80">{status.admin_help}</p>}
-      <div className="flex flex-wrap items-center gap-3 text-xs text-[#17261F]/55">
+      <p className="text-ink/80">{status.message}{status.detail ? ` ${status.detail}` : ''}</p>
+      {status.connected && <p className="text-ink/65">AI Business Insights, the Dashboard analysis and the AI Assistant use Claude through the server; the key never reaches the browser.</p>}
+      {!status.enabled && <p className="text-ink/65">{status.chat_note} {status.analysis_note}</p>}
+      {status.admin_help && <p className="rounded-md bg-canvas px-3 py-2 text-xs text-ink/80">{status.admin_help}</p>}
+      <div className="flex flex-wrap items-center gap-3 text-xs text-ink/55">
         {status.checked_at && <span>Last checked {new Date(status.checked_at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</span>}
         {canRecheck && status.status !== 'NOT_CONFIGURED' && (
           <button onClick={recheck} disabled={checking}
-            className={`inline-flex items-center gap-1.5 rounded-md border border-[#17261F]/20 px-2.5 py-1 font-semibold text-[#17261F] hover:bg-[#EAEFE7] disabled:opacity-60 ${FOCUS}`}>
+            className={`inline-flex items-center gap-1.5 rounded-lg border border-ink/18 px-2.5 py-1 font-semibold text-ink hover:bg-canvas disabled:opacity-60 ${FOCUS}`}>
             {checking ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />} Check connection
           </button>
         )}
       </div>
-      {error && <p role="alert" className="text-xs text-red-800">{error}</p>}
+      {error && <p role="alert" className="text-xs text-danger-ink">{error}</p>}
     </div>
   );
 }

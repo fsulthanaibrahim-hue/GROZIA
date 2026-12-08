@@ -69,7 +69,7 @@ export function CodeImage({ code, height = 48 }: { code: Pick<ProductCode, 'code
     }).catch(() => alive && setError('Cannot draw this code'));
     return () => { alive = false; };
   }, [code, height]);
-  return error ? <span className="text-xs text-[#9E2414]">{error}</span>
+  return error ? <span className="text-xs text-danger-strong">{error}</span>
     : <div ref={ref} aria-label={`${code.symbology === 'qr' ? 'QR code' : 'Barcode'} ${code.code}`} role="img"
         className={`shrink-0 overflow-hidden ${code.symbology === 'qr' ? 'h-20 w-20' : 'h-14 w-44'}`} />;
 }
@@ -111,15 +111,15 @@ export function PrintLabels({ code, title, price, subtitle, onClose }: {
       <button onClick={onClose} className={`flex-1 ${SECONDARY_BTN}`}>Cancel</button>
       <button onClick={print} disabled={busy} className={`flex-1 ${PRIMARY_BTN}`}><Printer size={17} /> {busy ? 'Preparing…' : `Print ${n} label${n === 1 ? '' : 's'}`}</button></>}>
       <div className="space-y-4 px-6 py-5">
-        <div className="flex items-center gap-4 rounded-lg border border-[#17261F]/15 p-3">
+        <div className="flex items-center gap-4 rounded-lg border border-ink/15 p-3">
           <CodeImage code={code} />
-          <div className="text-sm"><p className="font-semibold">{title}</p>{subtitle && <p className="text-[#17261F]/60">{subtitle}</p>}<p className="text-xs text-[#17261F]/55">{code.symbology_label} · {code.code}</p></div>
+          <div className="text-sm"><p className="font-semibold">{title}</p>{subtitle && <p className="text-ink/60">{subtitle}</p>}<p className="text-xs text-ink/55">{code.symbology_label} · {code.code}</p></div>
         </div>
         <div className="max-w-[10rem]">
           <label htmlFor="label-copies" className="mb-1 block text-sm font-semibold">Number of labels</label>
           <input id="label-copies" inputMode="numeric" value={copies} onChange={e => setCopies(e.target.value.replace(/\D/g, '').slice(0, 3))} className={`${INPUT} ${FOCUS}`} />
         </div>
-        {error && <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>}
+        {error && <p role="alert" className="rounded-xl border border-danger/20 bg-danger-soft px-3.5 py-2.5 text-sm text-danger-ink">{error}</p>}
       </div>
     </Modal>
   );

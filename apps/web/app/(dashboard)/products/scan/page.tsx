@@ -46,21 +46,21 @@ export default function ScanPage() {
   };
 
   return (
-    <div className="min-h-full bg-[#EAEFE7] px-4 py-6 text-[#17261F] sm:px-8 sm:py-8">
+    <div className="min-h-full bg-canvas px-4 pb-12 pt-6 text-ink sm:px-6 lg:px-8 lg:pt-8">
       <div className="mx-auto max-w-2xl">
-        <Link href="/products" className={`mb-3 inline-flex items-center gap-1.5 text-sm font-semibold text-[#17261F]/70 hover:text-[#17261F] ${FOCUS}`}><ArrowLeft size={16} /> Inventory</Link>
+        <Link href="/products" className={`mb-3 inline-flex items-center gap-1.5 text-sm font-semibold text-ink/70 hover:text-ink ${FOCUS}`}><ArrowLeft size={16} /> Inventory</Link>
         <PageHeader icon={ScanLine} title="Scan a code" description="Scan any registered barcode or QR code to open its product. A batch code opens that exact batch." />
         <form onSubmit={e => { e.preventDefault(); lookup(code); }} className={`${CARD} space-y-4 p-5`}>
           <label htmlFor="scan-code" className="block text-sm font-semibold">Barcode, QR code or product ID</label>
           <div className="flex gap-2">
             <input id="scan-code" ref={input} autoFocus value={code} onChange={e => setCode(e.target.value)} autoComplete="off"
               placeholder="Scan with a USB scanner (it presses Enter) or type" aria-describedby={error ? 'scan-err' : undefined}
-              className="min-w-0 flex-1 rounded-md border border-[#17261F]/25 px-3.5 py-3 text-lg outline-none focus:border-[#17261F] focus:ring-2 focus:ring-[#F2B705]" />
+              className="min-w-0 flex-1 rounded-lg border border-ink/18 px-3.5 py-3 text-lg outline-none focus:border-ink focus:ring-4 focus:ring-ink/15" />
             <button type="submit" disabled={busy || !code.trim()} className={PRIMARY_BTN}>{busy ? <Loader2 size={18} className="animate-spin" /> : 'Open'}</button>
           </div>
           <button type="button" onClick={() => setCamera(true)} className={`w-full ${SECONDARY_BTN}`}><Camera size={18} /> Use the camera</button>
-          {error && <p id="scan-err" role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>}
-          <p className="text-xs text-[#17261F]/55">Only codes registered in GROZIA open a product: other QR codes (links, Wi-Fi, payments) are not guessed.</p>
+          {error && <p id="scan-err" role="alert" className="rounded-xl border border-danger/20 bg-danger-soft px-3.5 py-2.5 text-sm text-danger-ink">{error}</p>}
+          <p className="text-xs text-ink/55">Only codes registered in GROZIA open a product: other QR codes (links, Wi-Fi, payments) are not guessed.</p>
         </form>
       </div>
       {camera && <BarcodeScanner onCode={c => lookup(c)} busy={busy} message={error ? { tone: 'error', text: error } : null} onClose={() => setCamera(false)} />}

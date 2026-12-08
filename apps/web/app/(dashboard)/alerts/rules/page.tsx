@@ -13,7 +13,7 @@ import { Notice, useNotice } from '@/components/notice';
 import { PriorityBadge } from '@/components/returns';
 import { CARD, ErrorBox, Skeleton } from '@/components/accounts-ui';
 
-type Trigger = { event: string; label: string; alert_type: string; conditions: Record<string, string> };
+type Trigger = { event: string; label: string; alert_type: string; conditions: Record<string, string>; roles?: string[] | null };
 const ROLES = ['Owner', 'Store Manager', 'Accountant', 'Cashier'] as const;
 
 export default function AlertRulesPage() {
@@ -57,7 +57,7 @@ export default function AlertRulesPage() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="max-w-2xl text-sm text-[#17261F]/65">
+        <p className="max-w-2xl text-sm text-ink/65">
           Rules decide which events raise an alert, how urgent it is and who receives it. If several rules match one event,
           a single alert is raised with the highest priority, sent to everyone they name.
           {!isOwner && ' Only the Owner can change rules.'}
@@ -74,20 +74,20 @@ export default function AlertRulesPage() {
                 <div className="min-w-0">
                   <h3 className="font-display flex flex-wrap items-center gap-2 text-lg font-semibold">
                     {r.name}
-                    {r.is_system && <span className="inline-flex items-center gap-1 rounded bg-[#17261F]/8 px-2 py-0.5 text-xs font-semibold text-[#17261F]/70"><Lock size={12} /> Default</span>}
+                    {r.is_system && <span className="inline-flex items-center gap-1 rounded bg-ink/8 px-2 py-0.5 text-xs font-semibold text-ink/70"><Lock size={12} /> Default</span>}
                     <PriorityBadge priority={r.priority} />
                   </h3>
-                  {r.description && <p className="mt-1 text-sm text-[#17261F]/70">{r.description}</p>}
+                  {r.description && <p className="mt-1 text-sm text-ink/70">{r.description}</p>}
                 </div>
                 {isOwner ? (
                   <div className="flex items-center gap-2">
                     <label className="flex items-center gap-2 text-sm font-semibold">
-                      <input type="checkbox" role="switch" checked={r.is_active} onChange={() => toggle(r)} className="h-4 w-4 accent-[#25673D]" />
+                      <input type="checkbox" role="switch" checked={r.is_active} onChange={() => toggle(r)} className="h-4 w-4 accent-ink" />
                       {r.is_active ? 'Active' : 'Off'}
                     </label>
-                    <button onClick={() => setEditing(r)} aria-label={`Edit ${r.name}`} className={`rounded-md p-2 hover:bg-[#17261F]/5 ${FOCUS}`}><Pencil size={16} /></button>
+                    <button onClick={() => setEditing(r)} aria-label={`Edit ${r.name}`} className={`rounded-md p-2 hover:bg-ink/5 ${FOCUS}`}><Pencil size={16} /></button>
                     {!r.is_system && r.alerts_raised === 0 && (
-                      <button onClick={() => setDeleting(r)} aria-label={`Delete ${r.name}`} className={`rounded-md p-2 text-[#9E2414] hover:bg-[#C8321E]/5 ${FOCUS}`}><Trash2 size={16} /></button>
+                      <button onClick={() => setDeleting(r)} aria-label={`Delete ${r.name}`} className={`rounded-md p-2 text-danger-strong hover:bg-danger/5 ${FOCUS}`}><Trash2 size={16} /></button>
                     )}
                   </div>
                 ) : <span className="text-sm font-semibold">{r.is_active ? 'Active' : 'Off'}</span>}
@@ -114,7 +114,7 @@ export default function AlertRulesPage() {
         <Modal title="Delete this rule?" onClose={() => setDeleting(null)}
           footer={<>
             <button onClick={() => setDeleting(null)} className={`flex-1 ${SECONDARY_BTN}`}>Cancel</button>
-            <button onClick={() => remove(deleting)} className={`flex-1 ${PRIMARY_BTN} bg-[#C8321E] text-white hover:bg-[#9E2414]`}>Delete</button>
+            <button onClick={() => remove(deleting)} className={`flex-1 ${PRIMARY_BTN} bg-danger-fill text-white hover:bg-danger-hover`}>Delete</button>
           </>}>
           <p className="px-6 py-5 text-sm">“{deleting.name}” has never raised an alert. Deleting it cannot be undone.</p>
         </Modal>
@@ -124,7 +124,7 @@ export default function AlertRulesPage() {
 }
 
 function Item({ k, v }: { k: string; v: React.ReactNode }) {
-  return <div><dt className="text-xs text-[#17261F]/55">{k}</dt><dd className="font-medium">{v}</dd></div>;
+  return <div><dt className="text-xs text-ink/55">{k}</dt><dd className="font-medium">{v}</dd></div>;
 }
 
 function conditionText(r: AlertRule) {
@@ -183,7 +183,7 @@ function RuleModal({ rule, triggers, onClose, onSaved }: { rule: AlertRule | nul
           <select value={trigger} disabled={rule?.is_system} onChange={e => setTrigger(e.target.value)} className={`mt-1.5 ${INPUT}`}>
             {triggers.map(x => <option key={x.event} value={x.event}>{x.label}</option>)}
           </select>
-          {rule?.is_system && <span className="mt-1 block text-xs font-normal text-[#17261F]/55">The default rule&rsquo;s trigger is fixed.</span>}
+          {rule?.is_system && <span className="mt-1 block text-xs font-normal text-ink/55">The default rule&rsquo;s trigger is fixed.</span>}
         </label>
         <label className="font-semibold">Priority
           <select value={priority} onChange={e => setPriority(e.target.value as Priority)} className={`mt-1.5 ${INPUT}`}>
@@ -193,13 +193,14 @@ function RuleModal({ rule, triggers, onClose, onSaved }: { rule: AlertRule | nul
         <fieldset className="sm:col-span-2">
           <legend className="mb-1.5 font-semibold">Recipients</legend>
           <div className="flex flex-wrap gap-x-5 gap-y-2">
-            {ROLES.map(r => (
+            {ROLES.filter(r => !t?.roles || t.roles.includes(r)).map(r => (
               <label key={r} className="flex items-center gap-2">
-                <input type="checkbox" checked={roles.includes(r)} onChange={() => setRoles(toggleIn(roles, r))} className="h-4 w-4 accent-[#17261F]" /> {r}
+                <input type="checkbox" checked={roles.includes(r)} onChange={() => setRoles(toggleIn(roles, r))} className="h-4 w-4 accent-ink" /> {r}
               </label>
             ))}
           </div>
-          <p className="mt-1 text-xs text-[#17261F]/55">Only the Manager and Owner can approve; other roles are informed. The cashier who raised it is never a recipient.</p>
+          <p className="mt-1 text-xs text-ink/55">Only roles that can act on this alert are offered (the Owner and Store Manager approve returns). Deactivated users,
+            users without the Alerts page and the cashier who raised it are never recipients.</p>
         </fieldset>
         {t?.conditions.min_refund_amount && (
           <label className="font-semibold">Only when refund is at least (₹)
@@ -208,20 +209,20 @@ function RuleModal({ rule, triggers, onClose, onSaved }: { rule: AlertRule | nul
         )}
         {t?.conditions.reasons && (
           <fieldset className="sm:col-span-2">
-            <legend className="mb-1.5 font-semibold">Only for these reasons <span className="font-normal text-[#17261F]/55">(none ticked = any reason)</span></legend>
+            <legend className="mb-1.5 font-semibold">Only for these reasons <span className="font-normal text-ink/55">(none ticked = any reason)</span></legend>
             <div className="flex flex-wrap gap-x-5 gap-y-2">
               {Object.entries(REASONS).map(([k, v]) => (
                 <label key={k} className="flex items-center gap-2">
-                  <input type="checkbox" checked={reasons.includes(k)} onChange={() => setReasons(toggleIn(reasons, k))} className="h-4 w-4 accent-[#17261F]" /> {v}
+                  <input type="checkbox" checked={reasons.includes(k)} onChange={() => setReasons(toggleIn(reasons, k))} className="h-4 w-4 accent-ink" /> {v}
                 </label>
               ))}
             </div>
           </fieldset>
         )}
         <label className="flex items-center gap-2 font-semibold sm:col-span-2">
-          <input type="checkbox" checked={active} onChange={e => setActive(e.target.checked)} className="h-4 w-4 accent-[#25673D]" /> Rule is active
+          <input type="checkbox" checked={active} onChange={e => setActive(e.target.checked)} className="h-4 w-4 accent-ink" /> Rule is active
         </label>
-        {error && <p role="alert" className="text-red-800 sm:col-span-2">{error}</p>}
+        {error && <p role="alert" className="text-danger-ink sm:col-span-2">{error}</p>}
       </div>
     </Modal>
   );

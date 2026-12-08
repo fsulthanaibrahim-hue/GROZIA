@@ -61,7 +61,7 @@ export function FinancialOverview() {
               hint: t.profit_margin !== null ? `${t.profit_margin}% margin` : undefined })}
           </dl>
           {!t.cogs_complete && (
-            <p className="mt-3 text-sm text-[#6B4E00]">
+            <p className="mt-3 text-sm text-warn-strong">
               {t.uncosted_lines} sold line{t.uncosted_lines === 1 ? '' : 's'} had no purchase cost, so profit is shown higher than it really is.{' '}
               <Link href={`/accounts/profit-loss`} className={`font-semibold underline underline-offset-2 ${FOCUS}`}>See which products</Link>
             </p>

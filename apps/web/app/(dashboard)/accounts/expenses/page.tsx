@@ -59,7 +59,7 @@ export default function ExpensesPage() {
           <input type="search" value={search} maxLength={100} onChange={e => setSearch(e.target.value)} placeholder="Search description" className={`${SMALL_INPUT} w-48`} />
         </label>
         <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={showVoid} onChange={e => setShowVoid(e.target.checked)} className="h-4 w-4 accent-[#17261F]" /> Show voided
+          <input type="checkbox" checked={showVoid} onChange={e => setShowVoid(e.target.checked)} className="h-4 w-4 accent-ink" /> Show voided
         </label>
       </div>
       <Notice notice={notice} />
@@ -67,20 +67,20 @@ export default function ExpensesPage() {
 
       {rows === null ? <Skeleton rows={2} /> : (
         <section className={`${CARD} overflow-hidden`} aria-label="Expenses">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#17261F]/10 px-5 py-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-ink/10 px-5 py-3.5">
             <h2 className="font-display text-lg font-semibold">Operating expenses</h2>
             <span className="text-sm">{activeCount} {activeCount === 1 ? 'entry' : 'entries'} · <b className="tabular-nums">{inr(total)}</b></span>
           </div>
           {rows.length === 0 ? (
             <div className="px-5 py-12 text-center">
               <p className="font-display text-lg font-semibold">No expenses in this period</p>
-              <p className="mt-1 text-sm text-[#17261F]/60">Record rent, salaries, utilities and other running costs to calculate net profit.</p>
+              <p className="mt-1 text-sm text-ink/60">Record rent, salaries, utilities and other running costs to calculate net profit.</p>
             </div>
           ) : (
             <div className="overflow-x-auto">
               <table className="m-hide-2 m-hide-4 m-hide-6 w-full text-left text-sm sm:min-w-[760px]">
                 <thead>
-                  <tr className="border-b border-[#17261F]/12 text-xs text-[#17261F]/60">
+                  <tr className="border-b border-ink/12 text-xs text-ink/60">
                     <th className="px-4 py-2.5 font-medium">Date</th>
                     <th className="px-4 py-2.5 font-medium">Category</th>
                     <th className="px-4 py-2.5 font-medium">Description</th>
@@ -92,21 +92,21 @@ export default function ExpensesPage() {
                 </thead>
                 <tbody>
                   {rows.map(r => (
-                    <tr key={r.id} className={`border-b border-[#17261F]/8 last:border-b-0 ${r.voided ? 'opacity-55' : 'hover:bg-[#F6F9F4]'}`}>
+                    <tr key={r.id} className={`border-b border-ink/8 last:border-b-0 ${r.voided ? 'opacity-55' : 'hover:bg-mist'}`}>
                       <td className="px-4 py-2.5 tabular-nums">{longDate(r.expense_date)}</td>
                       <td className="px-4 py-2.5">{EXPENSE_CATEGORIES[r.category] ?? r.category}</td>
                       <td className="px-4 py-2.5">
                         {r.description}
-                        {r.voided && <span className="block text-xs text-[#9E2414]">Voided by {r.voided_by}: {r.void_reason}</span>}
+                        {r.voided && <span className="block text-xs text-danger-strong">Voided by {r.voided_by}: {r.void_reason}</span>}
                       </td>
                       <td className="px-4 py-2.5">{PAYMENT_MODES[r.payment_mode]}</td>
                       <td className={`px-4 py-2.5 text-right font-semibold tabular-nums ${r.voided ? 'line-through' : ''}`}>{inr(r.amount)}</td>
-                      <td className="px-4 py-2.5 text-xs text-[#17261F]/60">{r.created_by}<br />{dateTime(r.created_at)}{r.updated_at && ' · edited'}</td>
+                      <td className="px-4 py-2.5 text-xs text-ink/60">{r.created_by}<br />{dateTime(r.created_at)}{r.updated_at && ' · edited'}</td>
                       <td className="px-4 py-2.5">
                         {!r.voided && (
                           <div className="flex justify-end gap-1">
-                            <button onClick={() => setEditing(r)} aria-label={`Edit ${r.description}`} className={`rounded p-1.5 text-[#17261F]/55 hover:bg-[#EAEFE7] hover:text-[#17261F] ${FOCUS}`}><Pencil size={15} /></button>
-                            <button onClick={() => setVoiding(r)} aria-label={`Void ${r.description}`} className={`rounded p-1.5 text-[#17261F]/55 hover:bg-red-50 hover:text-[#C8321E] ${FOCUS}`}><Ban size={15} /></button>
+                            <button onClick={() => setEditing(r)} aria-label={`Edit ${r.description}`} className={`rounded p-1.5 text-ink/55 hover:bg-canvas hover:text-ink ${FOCUS}`}><Pencil size={15} /></button>
+                            <button onClick={() => setVoiding(r)} aria-label={`Void ${r.description}`} className={`rounded p-1.5 text-ink/55 hover:bg-danger-soft hover:text-danger ${FOCUS}`}><Ban size={15} /></button>
                           </div>
                         )}
                       </td>
@@ -181,8 +181,8 @@ function ExpenseForm({ expense, onClose, onSaved }: { expense: Expense | null; o
           <label htmlFor="ex-desc" className="mb-1.5 block text-sm font-semibold">Description</label>
           <input id="ex-desc" required maxLength={300} value={description} onChange={e => setDescription(e.target.value)} className={INPUT} placeholder="e.g. Electricity bill for October" />
         </div>
-        {mode === 'cash' && <p className="text-xs text-[#17261F]/60">Cash expenses are deducted from the expected cash in the till for that day.</p>}
-        {error && <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>}
+        {mode === 'cash' && <p className="text-xs text-ink/60">Cash expenses are deducted from the expected cash in the till for that day.</p>}
+        {error && <p role="alert" className="rounded-xl border border-danger/20 bg-danger-soft px-3.5 py-2.5 text-sm text-danger-ink">{error}</p>}
         <button type="submit" disabled={saving} className={`w-full ${PRIMARY_BTN}`}>{saving ? 'Saving…' : 'Save expense'}</button>
       </form>
     </Modal>
@@ -210,7 +210,7 @@ function VoidForm({ expense, onClose, onDone }: { expense: Expense; onClose: () 
         <p className="text-sm">Void <b>{expense.description}</b> ({inr(expense.amount)})? It is removed from totals but kept in the records.</p>
         <label htmlFor="ex-void" className="block text-sm font-semibold">Reason</label>
         <input id="ex-void" maxLength={300} value={reason} onChange={e => setReason(e.target.value)} className={INPUT} autoFocus />
-        {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
+        {error && <p role="alert" className="text-sm text-danger-ink">{error}</p>}
       </div>
     </Modal>
   );

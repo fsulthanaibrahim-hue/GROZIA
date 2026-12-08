@@ -21,9 +21,9 @@ const CATEGORY_LABEL: Record<string, string> = {
   other: 'Other',
 };
 const STATUS_STYLE: Record<Status, { bar: string; badge: string; label: string }> = {
-  open: { bar: 'border-l-[#C8321E]', badge: 'bg-[#C8321E]/10 text-[#9E2414]', label: 'Open' },
-  replied: { bar: 'border-l-[#D9822B]', badge: 'bg-[#D9822B]/15 text-[#7A4510]', label: 'Replied' },
-  resolved: { bar: 'border-l-[#3E8E5A]', badge: 'bg-[#3E8E5A]/12 text-[#25673D]', label: 'Resolved' },
+  open: { bar: 'border-l-danger', badge: 'bg-danger/10 text-danger-strong', label: 'Open' },
+  replied: { bar: 'border-l-warn', badge: 'bg-warn/15 text-warn-strong', label: 'Replied' },
+  resolved: { bar: 'border-l-success', badge: 'bg-success/12 text-success-strong', label: 'Resolved' },
 };
 
 export default function ComplaintsPage() {
@@ -87,18 +87,18 @@ export default function ComplaintsPage() {
     }
   };
 
-  const actionBtn = `flex items-center gap-1.5 rounded-md border border-[#17261F]/20 px-2.5 py-1.5 text-xs font-semibold hover:bg-[#EAEFE7] disabled:opacity-50 ${FOCUS}`;
+  const actionBtn = `flex items-center gap-1.5 rounded-lg border border-ink/18 px-2.5 py-1.5 text-xs font-semibold hover:bg-canvas disabled:opacity-50 ${FOCUS}`;
 
   return (
-    <div className="min-h-full bg-[#EAEFE7] px-4 py-8 text-[#17261F] sm:px-8 sm:py-12" style={{ fontFamily: "'Figtree', system-ui, sans-serif" }}>
+    <div className="min-h-full bg-canvas px-4 pb-12 pt-6 text-ink sm:px-6 lg:px-8 lg:pt-8" style={{ fontFamily: "'Figtree', system-ui, sans-serif" }}>
       <div className="mx-auto max-w-3xl">
         <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h1 className="font-display flex items-center gap-3 text-3xl font-extrabold tracking-tight sm:text-4xl">
+            <h1 className="font-display flex items-center gap-3.5 text-2xl font-extrabold tracking-tight sm:text-[2rem] sm:leading-tight">
               <HeadingIcon icon={MessageSquare} />
               Complaints
             </h1>
-            <p className="mt-2 text-[#17261F]/65">
+            <p className="mt-2 text-ink/65">
               {complaints === null
                 ? 'Loading…'
                 : counts.all === 0
@@ -116,21 +116,21 @@ export default function ComplaintsPage() {
         <Notice notice={notice} />
 
         <div className="mb-4 flex flex-wrap items-center gap-3">
-          <div role="tablist" aria-label="Filter by status" className="inline-flex flex-wrap rounded-lg border border-[#17261F]/15 bg-white p-1">
+          <div role="tablist" aria-label="Filter by status" className="inline-flex max-w-full flex-wrap gap-0.5 rounded-xl border border-ink/8 bg-surface p-1 shadow-[var(--shadow-card)]">
             {(['all', 'open', 'replied', 'resolved'] as const).map(f => (
               <button
                 key={f}
                 role="tab"
                 aria-selected={filter === f}
                 onClick={() => setFilter(f)}
-                className={`rounded-md px-3 py-1.5 text-sm font-semibold ${FOCUS} ${filter === f ? 'bg-[#17261F] text-[#EAEFE7]' : 'text-[#17261F]/70 hover:bg-[#F6F9F4]'}`}
+                className={`rounded-lg px-3.5 py-1.5 text-sm font-semibold transition ${FOCUS} ${filter === f ? 'bg-primary text-on-primary shadow-sm' : 'text-ink/65 hover:bg-mist hover:text-ink'}`}
               >
                 {f === 'all' ? 'All' : STATUS_STYLE[f].label} <span className="tabular-nums opacity-70">{counts[f]}</span>
               </button>
             ))}
           </div>
-          <label className="flex min-w-[200px] flex-1 items-center gap-2 rounded-lg border border-[#17261F]/15 bg-white px-3 py-2 focus-within:ring-2 focus-within:ring-[#F2B705]">
-            <Search size={16} className="text-[#17261F]/45" />
+          <label className="flex min-w-[200px] flex-1 items-center gap-2 rounded-lg border border-ink/15 bg-surface px-3 py-2 focus-within:ring-2 focus-within:ring-accent">
+            <Search size={16} className="text-ink/45" />
             <span className="sr-only">Search complaints</span>
             <input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search customer or issue" className="w-full bg-transparent py-1 text-sm outline-none" />
           </label>
@@ -138,30 +138,30 @@ export default function ComplaintsPage() {
 
         {complaints === null ? (
           <div className="space-y-2" aria-busy="true">
-            {[0, 1, 2].map(i => <div key={i} className="h-20 animate-pulse rounded-lg bg-white/70" />)}
+            {[0, 1, 2].map(i => <div key={i} className="h-20 skeleton rounded-2xl ring-1 ring-ink/5" />)}
           </div>
         ) : visible.length === 0 ? (
-          <div className="rounded-2xl border border-[#17261F]/10 bg-white shadow-[var(--shadow-card)]">
+          <div className="rounded-2xl border border-ink/10 bg-surface shadow-[var(--shadow-card)]">
             <EmptyState icon={MessageSquare} title={counts.all === 0 ? 'No complaints logged' : 'No complaints match'}
               text={counts.all === 0 ? 'When a customer reports a problem, log it here to track it.' : 'Try another status or search.'} />
           </div>
         ) : (
-          <ul className="overflow-hidden rounded-lg border border-[#17261F]/15 bg-white">
+          <ul className="overflow-hidden rounded-lg border border-ink/15 bg-surface">
             {visible.map(c => {
               const st = STATUS_STYLE[c.status] ?? STATUS_STYLE.open;
               const busy = busyId === c.id;
               return (
-                <li key={c.id} className={`flex items-start gap-4 border-b border-l-4 border-[#17261F]/10 py-5 pl-4 pr-5 last:border-b-0 sm:pl-5 ${st.bar}`}>
+                <li key={c.id} className={`flex items-start gap-4 border-b border-l-4 border-ink/10 py-5 pl-4 pr-5 last:border-b-0 sm:pl-5 ${st.bar}`}>
                   <div className="mt-0.5 shrink-0">
-                    {c.status === 'resolved' ? <CheckCircle2 className="text-[#3E8E5A]" size={22} /> : <AlertCircle className={c.status === 'open' ? 'text-[#C8321E]' : 'text-[#D9822B]'} size={22} />}
+                    {c.status === 'resolved' ? <CheckCircle2 className="text-success" size={22} /> : <AlertCircle className={c.status === 'open' ? 'text-danger' : 'text-warn'} size={22} />}
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1.5">
                       <h3 className="font-display text-lg font-semibold leading-snug">{c.issue}</h3>
                       <span className={`shrink-0 rounded px-2.5 py-1 text-xs font-semibold ${st.badge}`}>{st.label}</span>
                     </div>
-                    <p className="mt-1 text-sm text-[#17261F]/65">
-                      #{c.id} · {CATEGORY_LABEL[c.category] ?? c.category} · reported by <span className="font-semibold text-[#17261F]">{c.customer}</span>
+                    <p className="mt-1 text-sm text-ink/65">
+                      #{c.id} · {CATEGORY_LABEL[c.category] ?? c.category} · reported by <span className="font-semibold text-ink">{c.customer}</span>
                       {c.created_at && <> · {dateTime(c.created_at)}</>}
                     </p>
                     {(canManage || isOwner) && (
@@ -176,7 +176,7 @@ export default function ComplaintsPage() {
                           <button disabled={busy} onClick={() => setStatus(c, 'open')} className={actionBtn}><RotateCcw size={14} /> Reopen</button>
                         )}
                         {isOwner && (
-                          <button disabled={busy} onClick={() => setDeleting(c)} className={`${actionBtn} hover:bg-red-50 hover:text-[#C8321E]`}><Trash2 size={14} /> Delete</button>
+                          <button disabled={busy} onClick={() => setDeleting(c)} className={`${actionBtn} hover:bg-danger-soft hover:text-danger`}><Trash2 size={14} /> Delete</button>
                         )}
                       </div>
                     )}
@@ -186,7 +186,7 @@ export default function ComplaintsPage() {
             })}
           </ul>
         )}
-        {list.error && <p role="alert" className="mt-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{list.error}</p>}
+        {list.error && <p role="alert" className="mt-3 rounded-xl border border-danger/20 bg-danger-soft px-3.5 py-2.5 text-sm text-danger-ink">{list.error}</p>}
         {list.data && list.data.total > 0 && (
           <Pagination page={list.page} pages={list.data.pages} onPage={list.setPage} busy={list.loading} label="Complaints" />
         )}
@@ -210,11 +210,11 @@ export default function ComplaintsPage() {
           footer={
             <>
               <button onClick={() => setDeleting(null)} className={`flex-1 ${SECONDARY_BTN}`}>Cancel</button>
-              <button onClick={remove} disabled={busyId !== null} className={`flex-1 rounded-md bg-[#C8321E] px-4 py-2.5 font-semibold text-white hover:bg-[#A72816] disabled:opacity-50 ${FOCUS}`}>Delete</button>
+              <button onClick={remove} disabled={busyId !== null} className={`flex-1 rounded-md bg-danger-fill px-4 py-2.5 font-semibold text-white hover:bg-danger-hover disabled:opacity-50 ${FOCUS}`}>Delete</button>
             </>
           }
         >
-          <p className="px-6 py-5 text-[#17261F]/80">
+          <p className="px-6 py-5 text-ink/80">
             Permanently delete complaint #{deleting.id} from <b>{deleting.customer}</b>? Consider resolving it instead to keep the record.
           </p>
         </Modal>
@@ -269,7 +269,7 @@ function LogComplaintForm({ onClose, onSaved }: { onClose: () => void; onSaved: 
             {Object.entries(CATEGORY_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
         </div>
-        {error && <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>}
+        {error && <p role="alert" className="rounded-xl border border-danger/20 bg-danger-soft px-3.5 py-2.5 text-sm text-danger-ink">{error}</p>}
         <button type="submit" disabled={saving} className={`w-full ${PRIMARY_BTN}`}>{saving ? 'Saving…' : 'Save complaint'}</button>
       </form>
     </Modal>

@@ -61,12 +61,12 @@ export default function Login() {
     setIsLoading(false);
   };
 
-  const field = 'w-full rounded-xl border border-[#17261F]/20 bg-white px-4 py-3 text-base outline-none transition focus:border-[#1F7A4D] focus:ring-4 focus:ring-[#1F7A4D]/15';
+  const field = 'w-full rounded-xl border border-ink/20 bg-field px-4 py-3 text-base outline-none transition focus:border-ink focus:ring-4 focus:ring-ink/15';
   return (
-    <div className="flex min-h-screen w-full bg-[#F6F9F4] text-[#17261F]">
-      <aside className="relative hidden w-5/12 overflow-hidden bg-[#17261F] text-white md:block">
+    <div data-theme="light" className="flex min-h-screen w-full bg-mist text-ink">
+      <aside data-theme="dark" className="relative hidden w-5/12 overflow-hidden bg-inverse text-white md:block">
         <Image src="/images/login-market.webp" alt="" fill sizes="42vw" loading="eager" fetchPriority="high" className="object-cover" />
-        <div aria-hidden="true" className="absolute inset-0 bg-gradient-to-t from-[#17261F] via-[#17261F]/75 to-[#17261F]/30" />
+        <div aria-hidden="true" className="absolute inset-0 bg-gradient-to-t from-inverse via-inverse/75 to-inverse/30" />
         <div className="relative flex h-full flex-col justify-between p-10 lg:p-12">
           <p className="flex items-center gap-3">
             <LogoMark size={40} />
@@ -80,7 +80,7 @@ export default function Login() {
             <p className="mt-3 text-white/80">Track sales, inventory, customers and business performance in one place.</p>
             <ul className="mt-6 space-y-2.5 text-sm text-white/85">
               {['Fast billing with GST and printed receipts', 'Stock, batches and expiry dates', 'Daily sales, cash and profit & loss'].map(t => (
-                <li key={t} className="flex items-center gap-2.5"><CheckCircle2 size={17} className="shrink-0 text-[#F2B705]" aria-hidden="true" /> {t}</li>
+                <li key={t} className="flex items-center gap-2.5"><CheckCircle2 size={17} className="shrink-0 text-highlight" aria-hidden="true" /> {t}</li>
               ))}
             </ul>
           </div>
@@ -93,11 +93,11 @@ export default function Login() {
             <LogoMark size={36} />
             <span className="font-display text-2xl font-extrabold tracking-tight">GROZIA</span>
           </p>
-          <h1 className="font-display text-3xl font-extrabold tracking-tight">Welcome back</h1>
-          <p className="mt-2 text-[#17261F]/65">Sign in with your shop account.</p>
+          <h1 className="font-display text-2xl font-extrabold tracking-tight sm:text-[2rem] sm:leading-tight">Welcome back</h1>
+          <p className="mt-2 text-ink/65">Sign in with your shop account.</p>
 
           {error && (
-            <div role="alert" className="mt-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+            <div role="alert" className="mt-6 rounded-xl border border-danger/20 bg-danger-soft px-4 py-3 text-sm text-danger-ink">
               {error}
             </div>
           )}
@@ -134,7 +134,7 @@ export default function Login() {
                   onClick={() => setShowPassword((s) => !s)}
                   aria-label={showPassword ? 'Hide password' : 'Show password'}
                   aria-pressed={showPassword}
-                  className="absolute inset-y-0 right-0 flex w-12 items-center justify-center rounded-r-xl text-[#17261F]/50 hover:text-[#17261F] focus-visible:outline-2 focus-visible:outline-[#1F7A4D]"
+                  className="absolute inset-y-0 right-0 flex w-12 items-center justify-center rounded-r-xl text-ink/50 hover:text-ink focus-visible:outline-2 focus-visible:outline-ink"
                 >
                   {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
                 </button>
@@ -144,7 +144,7 @@ export default function Login() {
             <button
               type="submit"
               disabled={isLoading}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#17261F] px-5 py-3.5 font-semibold text-white transition-colors hover:bg-[#25392F] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F2B705] disabled:opacity-60"
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-primary px-5 py-3.5 font-semibold text-on-primary transition-colors hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-60"
             >
               {isLoading && <Loader2 size={18} className="animate-spin" aria-hidden="true" />}
               {isLoading ? 'Signing in…' : 'Sign in'}

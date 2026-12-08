@@ -19,6 +19,7 @@ export type Customer = {
   created_at: string | null;
   updated_at: string | null;
   credit_limit?: number;
+  credit_days?: number;
 };
 
 export type CustomerReturn = {
@@ -28,7 +29,7 @@ export type CustomerReturn = {
 };
 
 export type CustomerProfile = {
-  customer: Customer & { credit_limit: number };
+  customer: Customer & { credit_limit: number; credit_days?: number };
   summary: { visits: number; total_spent: number; total_paid: number; outstanding: number; refunded: number;
              last_visit: string | null; first_visit: string | null };
   returns: CustomerReturn[];
@@ -55,14 +56,14 @@ export const COUNTRIES = [
 /** The editable fields, as text (what the form holds). */
 export type CustomerForm = {
   name: string; phone: string; email: string; address: string; city: string; state: string; country: string;
-  postal_code: string; date_of_birth: string; notes: string; credit_limit: string;
+  postal_code: string; date_of_birth: string; notes: string; credit_limit: string; credit_days: string;
 };
 export type FormErrors = Partial<Record<keyof CustomerForm, string>>;
 
 export const FIELD_LABEL: Record<keyof CustomerForm, string> = {
   name: 'Full name', phone: 'Mobile number', email: 'Email address', address: 'Address / house name',
   city: 'Place / city', state: 'State', country: 'Country', postal_code: 'PIN / postal code',
-  date_of_birth: 'Date of birth', notes: 'Customer notes', credit_limit: 'Credit limit',
+  date_of_birth: 'Date of birth', notes: 'Customer notes', credit_limit: 'Credit limit', credit_days: 'Days to pay',
 };
 
 const hasAddress = (c: Pick<Customer, 'address' | 'city' | 'state' | 'postal_code'>) =>
@@ -76,6 +77,7 @@ export function toForm(c: Customer | null): CustomerForm {
     state: c?.state ?? '', country, postal_code: c?.postal_code ?? '',
     date_of_birth: c?.date_of_birth ?? '', notes: c?.notes ?? '',
     credit_limit: c?.credit_limit ? String(c.credit_limit) : '',
+    credit_days: String(c?.credit_days ?? 30),
   };
 }
 
@@ -119,6 +121,8 @@ export function validateCustomer(f: CustomerForm, opts: { creditLimit?: 'require
     if (!raw) { if (opts.creditLimit === 'required') e.credit_limit = 'Enter a credit limit above ₹0.'; }
     else if (!Number.isFinite(n) || n < 0) e.credit_limit = 'Credit limit must be ₹0 or more.';
     else if (opts.creditLimit === 'required' && n <= 0) e.credit_limit = 'Enter a credit limit above ₹0.';
+    const d = Number(f.credit_days.trim() || '30');
+    if (!Number.isInteger(d) || d < 0 || d > 365) e.credit_days = 'Days to pay must be a whole number from 0 to 365.';
   }
   return e;
 }
@@ -138,14 +142,17 @@ export function toPayload(f: CustomerForm, original: Customer | null, withCredit
     date_of_birth: f.date_of_birth || null,
     notes: f.notes.trim() || null,
   };
-  if (withCredit) next.credit_limit = f.credit_limit.trim() ? Number(f.credit_limit) : 0;
+  if (withCredit) {
+    next.credit_limit = f.credit_limit.trim() ? Number(f.credit_limit) : 0;
+    next.credit_days = f.credit_days.trim() ? Number(f.credit_days) : 30;
+  }
   if (!original) {
     if (next.country === INDIA && !hasAddress(next as Customer)) next.country = null; // the default alone is not an address
     return next;
   }
   const changed: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(next)) {
-    const before = (original as Record<string, unknown>)[k] ?? (k === 'credit_limit' ? 0 : null);
+    const before = (original as Record<string, unknown>)[k] ?? (k === 'credit_limit' ? 0 : k === 'credit_days' ? 30 : null);
     if (v !== before) changed[k] = v;
   }
   if (changed.phone === null && original.phone === null) delete changed.phone; // older record without a mobile

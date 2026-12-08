@@ -3,7 +3,9 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { AIStatusCard } from '@/components/ai-status';
-import { Bot, Clock, CreditCard, ReceiptText, Save, Settings, ShieldCheck, Store } from 'lucide-react';
+import { Bot, Clock, CreditCard, Mail, ReceiptText, Save, Settings, ShieldCheck, Store, SunMoon } from 'lucide-react';
+import { ThemeSettings } from '@/components/theme-switch';
+import { EmailSettings } from '@/components/email-settings';
 import { useCurrentUser } from '@/lib/user-context';
 import { dateTime, getJSON } from '@/lib/billing';
 import { send } from '@/lib/accounts';
@@ -28,13 +30,19 @@ const DAYS: [string, string][] = [['mon', 'Monday'], ['tue', 'Tuesday'], ['wed',
 const TABS: { key: string; label: string; icon: typeof Store }[] = [
   { key: 'profile', label: 'Business profile', icon: Store }, { key: 'hours', label: 'Business hours', icon: Clock },
   { key: 'tax', label: 'Tax & invoices', icon: ReceiptText }, { key: 'payments', label: 'Payments', icon: CreditCard },
-  { key: 'permissions', label: 'Permissions', icon: ShieldCheck }, { key: 'ai', label: 'AI assistant', icon: Bot },
+  { key: 'permissions', label: 'Permissions', icon: ShieldCheck }, { key: 'email', label: 'Email', icon: Mail },
+  { key: 'ai', label: 'AI assistant', icon: Bot }, { key: 'appearance', label: 'Appearance', icon: SunMoon },
 ];
 
 export default function SettingsPage() {
   const user = useCurrentUser();
   const isOwner = user?.role === 'Owner';
   const [tab, setTab] = useState('profile');
+  useEffect(() => {  // /settings?tab=email (linked from a return's customer emails)
+    const t = new URLSearchParams(window.location.search).get('tab');
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- read once after mount (the server render has no URL)
+    if (t && TABS.some(x => x.key === t)) setTab(t);
+  }, []);
   const [s, setS] = useState<AllSettings | null>(null);
   const [error, setError] = useState('');
   useEffect(() => {
@@ -44,9 +52,10 @@ export default function SettingsPage() {
 
   if (!isOwner) {
     return (
-      <div className="min-h-full bg-[#EAEFE7] px-4 py-6 text-[#17261F] sm:px-8 sm:py-8">
+      <div className="min-h-full bg-canvas px-4 pb-12 pt-6 text-ink sm:px-6 lg:px-8 lg:pt-8">
         <div className="mx-auto max-w-3xl">
-          <PageHeader icon={Settings} title="Settings" description="Business settings, staff and permissions are managed by the Owner." />
+          <PageHeader icon={Settings} title="Settings" description="Your own preferences. Business settings, staff and permissions are managed by the Owner." />
+          <section className={`${CARD} mb-5 px-6 py-5`}><h2 className="font-display mb-1 text-lg font-semibold">Appearance</h2><ThemeSettings /></section>
           <section className={`${CARD} px-6 py-5`}><h2 className="font-display mb-2 text-lg font-semibold">AI assistant</h2><AIStatusCard canRecheck={false} /></section>
         </div>
       </div>
@@ -54,21 +63,23 @@ export default function SettingsPage() {
   }
 
   return (
-    <div className="min-h-full bg-[#EAEFE7] px-4 py-6 text-[#17261F] sm:px-8 sm:py-8">
+    <div className="min-h-full bg-canvas px-4 pb-12 pt-6 text-ink sm:px-6 lg:px-8 lg:pt-8">
       <div className="mx-auto max-w-5xl">
         <PageHeader icon={Settings} title="Settings"
           description={<>Business details, hours, tax display, payment methods and permissions. Every change is recorded in the Audit Logs{s?.updated_at ? ` (last change ${dateTime(s.updated_at)})` : ''}.</>} />
         <div role="tablist" aria-label="Settings sections" className="mb-5 flex flex-wrap gap-2">
           {TABS.map(({ key, label, icon: Icon }) => (
             <button key={key} role="tab" aria-selected={tab === key} onClick={() => setTab(key)}
-              className={`flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-sm font-semibold ${FOCUS} ${tab === key ? 'border-[#17261F] bg-[#17261F] text-[#EAEFE7]' : 'border-[#17261F]/15 bg-white text-[#17261F]/75 hover:border-[#17261F]/35'}`}>
+              className={`flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-sm font-semibold ${FOCUS} ${tab === key ? 'border-primary bg-primary text-on-primary' : 'border-ink/15 bg-surface text-ink/75 hover:border-ink/35'}`}>
               <Icon size={15} aria-hidden="true" /> {label}
             </button>
           ))}
         </div>
         {error && <ErrorBox message={error} />}
         {tab === 'ai' ? <section className={`${CARD} px-6 py-5`}><AIStatusCard canRecheck /></section>
+          : tab === 'appearance' ? <section className={`${CARD} px-6 py-5`}><h2 className="font-display mb-1 text-lg font-semibold">Appearance</h2><ThemeSettings /></section>
           : tab === 'permissions' ? <Permissions />
+          : tab === 'email' ? <EmailSettings />
           : !s ? <Skeleton rows={3} h="h-16" />
           : tab === 'profile' ? <ProfileForm s={s} onSaved={setS} />
           : tab === 'hours' ? <HoursForm s={s} onSaved={setS} />
@@ -91,7 +102,7 @@ function useSave(onSaved: (s: AllSettings) => void) {
     return r.ok;
   };
   const feedback = msg && (
-    <p role={msg.ok ? 'status' : 'alert'} className={`rounded-md px-3 py-2 text-sm ${msg.ok ? 'bg-[#E3F2E8] text-[#1F5A34]' : 'border border-red-200 bg-red-50 text-red-800'}`}>{msg.text}</p>
+    <p role={msg.ok ? 'status' : 'alert'} className={`rounded-md px-3 py-2 text-sm ${msg.ok ? 'bg-success-soft text-success-strong' : 'border border-danger/20 bg-danger-soft text-danger-ink'}`}>{msg.text}</p>
   );
   return { busy, save, feedback };
 }
@@ -99,12 +110,12 @@ function useSave(onSaved: (s: AllSettings) => void) {
 function Panel({ title, text, children, footer }: { title: string; text?: string; children: React.ReactNode; footer: React.ReactNode }) {
   return (
     <section className={CARD}>
-      <div className="border-b border-[#17261F]/10 px-6 py-4">
+      <div className="border-b border-ink/10 px-6 py-4">
         <h2 className="font-display text-lg font-semibold">{title}</h2>
-        {text && <p className="mt-0.5 text-sm text-[#17261F]/60">{text}</p>}
+        {text && <p className="mt-0.5 text-sm text-ink/60">{text}</p>}
       </div>
       <div className="px-6 py-5">{children}</div>
-      <div className="flex flex-wrap items-center justify-end gap-3 border-t border-[#17261F]/10 px-6 py-3">{footer}</div>
+      <div className="flex flex-wrap items-center justify-end gap-3 border-t border-ink/10 px-6 py-3">{footer}</div>
     </section>
   );
 }
@@ -165,15 +176,15 @@ function HoursForm({ s, onSaved }: { s: AllSettings; onSaved: (x: AllSettings) =
       <table className="w-full text-sm">
         <tbody>
           {DAYS.map(([k, label]) => (
-            <tr key={k} className="border-b border-[#17261F]/8 last:border-b-0">
+            <tr key={k} className="border-b border-ink/8 last:border-b-0">
               <th scope="row" className="py-2 pr-3 text-left font-semibold">{label}</th>
-              <td className="py-2 pr-3"><label className="flex items-center gap-2"><input type="checkbox" checked={!!days[k].closed} onChange={e => setDay(k, { closed: e.target.checked })} className="h-4 w-4 accent-[#17261F]" /> Closed</label></td>
+              <td className="py-2 pr-3"><label className="flex items-center gap-2"><input type="checkbox" checked={!!days[k].closed} onChange={e => setDay(k, { closed: e.target.checked })} className="h-4 w-4 accent-ink" /> Closed</label></td>
               <td className="py-2">
                 {!days[k].closed && (
                   <span className="flex items-center gap-2">
-                    <input type="time" aria-label={`${label} opens`} value={days[k].open ?? ''} onChange={e => setDay(k, { open: e.target.value })} className={`rounded-md border border-[#17261F]/20 px-2 py-1 ${FOCUS}`} />
+                    <input type="time" aria-label={`${label} opens`} value={days[k].open ?? ''} onChange={e => setDay(k, { open: e.target.value })} className={`rounded-lg border border-ink/18 px-2 py-1 ${FOCUS}`} />
                     to
-                    <input type="time" aria-label={`${label} closes`} value={days[k].close ?? ''} onChange={e => setDay(k, { close: e.target.value })} className={`rounded-md border border-[#17261F]/20 px-2 py-1 ${FOCUS}`} />
+                    <input type="time" aria-label={`${label} closes`} value={days[k].close ?? ''} onChange={e => setDay(k, { close: e.target.value })} className={`rounded-lg border border-ink/18 px-2 py-1 ${FOCUS}`} />
                   </span>
                 )}
               </td>
@@ -183,20 +194,20 @@ function HoursForm({ s, onSaved }: { s: AllSettings; onSaved: (x: AllSettings) =
       </table>
       <h3 className="font-display mb-2 mt-5 font-semibold">Holidays and closed days</h3>
       <ul className="mb-3 space-y-1 text-sm">
-        {holidays.length === 0 && <li className="text-[#17261F]/55">None added.</li>}
+        {holidays.length === 0 && <li className="text-ink/55">None added.</li>}
         {holidays.map(h => (
-          <li key={h.date} className="flex items-center justify-between rounded-md bg-[#F6F9F4] px-3 py-1.5">
+          <li key={h.date} className="flex items-center justify-between rounded-md bg-mist px-3 py-1.5">
             <span><b>{new Date(`${h.date}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</b> · {h.label}</span>
-            <button onClick={() => setHolidays(holidays.filter(x => x.date !== h.date))} className={`text-xs font-semibold text-[#B42318] ${FOCUS}`}>Remove</button>
+            <button onClick={() => setHolidays(holidays.filter(x => x.date !== h.date))} className={`text-xs font-semibold text-danger-strong ${FOCUS}`}>Remove</button>
           </li>
         ))}
       </ul>
       <div className="flex flex-wrap items-end gap-2">
-        <label className="text-sm font-semibold">Date<input type="date" value={hDate} onChange={e => setHDate(e.target.value)} className={`mt-1 block rounded-md border border-[#17261F]/20 px-2 py-1.5 ${FOCUS}`} /></label>
-        <label className="flex-1 text-sm font-semibold">Label<input value={hLabel} maxLength={80} onChange={e => setHLabel(e.target.value)} placeholder="For example: Onam" className={`mt-1 block w-full rounded-md border border-[#17261F]/20 px-2 py-1.5 ${FOCUS}`} /></label>
+        <label className="text-sm font-semibold">Date<input type="date" value={hDate} onChange={e => setHDate(e.target.value)} className={`mt-1 block rounded-lg border border-ink/18 px-2 py-1.5 ${FOCUS}`} /></label>
+        <label className="flex-1 text-sm font-semibold">Label<input value={hLabel} maxLength={80} onChange={e => setHLabel(e.target.value)} placeholder="For example: Onam" className={`mt-1 block w-full rounded-lg border border-ink/18 px-2 py-1.5 ${FOCUS}`} /></label>
         <button disabled={!hDate || !hLabel.trim() || holidays.some(h => h.date === hDate)}
           onClick={() => { setHolidays([...holidays, { date: hDate, label: hLabel.trim() }].sort((a, b) => a.date.localeCompare(b.date))); setHDate(''); setHLabel(''); }}
-          className={`rounded-md border border-[#17261F]/25 px-3 py-1.5 text-sm font-semibold hover:bg-[#F6F9F4] disabled:opacity-40 ${FOCUS}`}>Add</button>
+          className={`rounded-lg border border-ink/18 px-3 py-1.5 text-sm font-semibold hover:bg-mist disabled:opacity-40 ${FOCUS}`}>Add</button>
       </div>
     </Panel>
   );
@@ -212,15 +223,15 @@ function TaxForm({ s, onSaved }: { s: AllSettings; onSaved: (x: AllSettings) => 
       <Panel title="Tax and GST" text="Prices in GROZIA include GST. Each bill keeps the GST rate and tax of every line as sold, so saving here never changes an existing invoice."
         footer={<>{t.feedback}<button onClick={() => t.save('tax', { gst_registered: tax.gst_registered, default_gst_rate: tax.default_gst_rate, show_tax_breakup: tax.show_tax_breakup })} disabled={t.busy} className={PRIMARY_BTN}><Save size={16} /> Save tax settings</button></>}>
         <div className="space-y-4 text-sm">
-          <label className="flex items-center gap-2"><input type="checkbox" checked={tax.gst_registered} onChange={e => setTax({ ...tax, gst_registered: e.target.checked })} className="h-4 w-4 accent-[#17261F]" /> The business is GST-registered</label>
-          <label className="flex items-center gap-2"><input type="checkbox" checked={tax.show_tax_breakup} onChange={e => setTax({ ...tax, show_tax_breakup: e.target.checked })} className="h-4 w-4 accent-[#17261F]" /> Print the GST breakup (CGST / SGST by rate) on receipts and invoices</label>
+          <label className="flex items-center gap-2"><input type="checkbox" checked={tax.gst_registered} onChange={e => setTax({ ...tax, gst_registered: e.target.checked })} className="h-4 w-4 accent-ink" /> The business is GST-registered</label>
+          <label className="flex items-center gap-2"><input type="checkbox" checked={tax.show_tax_breakup} onChange={e => setTax({ ...tax, show_tax_breakup: e.target.checked })} className="h-4 w-4 accent-ink" /> Print the GST breakup (CGST / SGST by rate) on receipts and invoices</label>
           <div className="max-w-xs">
             <label htmlFor="t-rate" className="mb-1 block font-semibold">GST slab suggested for new products</label>
             <select id="t-rate" value={tax.default_gst_rate ?? ''} onChange={e => setTax({ ...tax, default_gst_rate: e.target.value === '' ? null : Number(e.target.value) })} className={INPUT}>
               <option value="">No suggestion</option>{[0, 0.25, 3, 5, 12, 18, 28].map(r => <option key={r} value={r}>{r}%</option>)}
             </select>
           </div>
-          <p className="rounded-md bg-[#F6F9F4] px-3 py-2 text-[#17261F]/70">Pricing: <b>GST-inclusive</b> (fixed: the till and every saved bill work this way).</p>
+          <p className="rounded-md bg-mist px-3 py-2 text-ink/70">Pricing: <b>GST-inclusive</b> (fixed: the till and every saved bill work this way).</p>
         </div>
       </Panel>
       <Panel title="Invoices and receipts" text={`Bill numbers: ${s.invoice.number_format}. They cannot be edited, so numbers are never duplicated.`}
@@ -245,12 +256,12 @@ function PaymentsForm({ s, onSaved }: { s: AllSettings; onSaved: (x: AllSettings
       footer={<>{feedback}<button onClick={() => save('payments', p)} disabled={busy} className={PRIMARY_BTN}><Save size={16} /> Save payment methods</button></>}>
       <div className="grid gap-3 sm:grid-cols-2">
         {([['cash', 'Cash'], ['upi', 'UPI'], ['card', 'Card'], ['split', 'Split payment (two or more methods on one bill)']] as const).map(([k, label]) => (
-          <label key={k} className="flex items-center gap-2 rounded-lg border border-[#17261F]/15 px-3 py-2.5 text-sm">
-            <input type="checkbox" checked={p[k]} onChange={e => setP({ ...p, [k]: e.target.checked })} className="h-4 w-4 accent-[#17261F]" /> {label}
+          <label key={k} className="flex items-center gap-2 rounded-lg border border-ink/15 px-3 py-2.5 text-sm">
+            <input type="checkbox" checked={p[k]} onChange={e => setP({ ...p, [k]: e.target.checked })} className="h-4 w-4 accent-ink" /> {label}
           </label>
         ))}
       </div>
-      <p className="mt-4 rounded-md bg-[#FFF6DD] px-3 py-2 text-sm text-[#6B4E00]">No payment gateway is connected. Card and UPI payments are confirmed by the cashier on the card machine or UPI app and recorded with their reference.</p>
+      <p className="mt-4 rounded-md bg-warn-soft px-3 py-2 text-sm text-warn-strong">No payment gateway is connected. Card and UPI payments are confirmed by the cashier on the card machine or UPI app and recorded with their reference.</p>
     </Panel>
   );
 }
@@ -263,27 +274,27 @@ function Permissions() {
   if (!r) return <Skeleton rows={2} h="h-24" />;
   return (
     <section className={CARD}>
-      <div className="border-b border-[#17261F]/10 px-6 py-4">
+      <div className="border-b border-ink/10 px-6 py-4">
         <h2 className="font-display text-lg font-semibold">Role permissions</h2>
-        <p className="mt-0.5 text-sm text-[#17261F]/60">The usual pages of each role (a new account starts with these). Change one person’s pages in <Link href="/staff" className="font-semibold underline">Staff Management</Link>. The server checks every request.</p>
+        <p className="mt-0.5 text-sm text-ink/60">The usual pages of each role (a new account starts with these). Change one person’s pages in <Link href="/staff" className="font-semibold underline">Staff Management</Link>. The server checks every request.</p>
       </div>
       <div className="overflow-x-auto px-6 py-4">
         <table className="w-full min-w-[640px] text-left text-sm">
-          <thead><tr className="text-xs text-[#17261F]/55"><th className="py-2 font-medium">Page</th>{r.roles.map(x => <th key={x.role} className="py-2 text-center font-medium">{x.role}</th>)}</tr></thead>
+          <thead><tr className="text-xs text-ink/55"><th className="py-2 font-medium">Page</th>{r.roles.map(x => <th key={x.role} className="py-2 text-center font-medium">{x.role}</th>)}</tr></thead>
           <tbody>
             {r.pages.map(p => (
-              <tr key={p} className="border-t border-[#17261F]/8">
+              <tr key={p} className="border-t border-ink/8">
                 <td className="py-2 font-medium">{PAGE_LABEL[p] ?? p}</td>
-                {r.roles.map(x => <td key={x.role} className="py-2 text-center">{x.default_pages.includes(p) ? <span aria-label="Yes" className="font-bold text-[#1F7A4D]">✓</span> : <span aria-label="No" className="text-[#17261F]/30">—</span>}</td>)}
+                {r.roles.map(x => <td key={x.role} className="py-2 text-center">{x.default_pages.includes(p) ? <span aria-label="Yes" className="font-bold text-success">✓</span> : <span aria-label="No" className="text-ink/30">—</span>}</td>)}
               </tr>
             ))}
-            <tr className="border-t border-[#17261F]/8 bg-[#F6F9F4]">
+            <tr className="border-t border-ink/8 bg-mist">
               <td className="py-2 font-medium">{r.owner_only.join(', ')}</td>
-              {r.roles.map(x => <td key={x.role} className="py-2 text-center">{x.role === 'Owner' ? <span className="font-bold text-[#1F7A4D]">✓ always</span> : <span className="text-[#17261F]/45">never</span>}</td>)}
+              {r.roles.map(x => <td key={x.role} className="py-2 text-center">{x.role === 'Owner' ? <span className="font-bold text-success">✓ always</span> : <span className="text-ink/45">never</span>}</td>)}
             </tr>
           </tbody>
         </table>
-        <p className="mt-3 text-xs text-[#17261F]/55">Fixed safeguards: cashiers never approve their own returns, change stock, or set credit limits; return approvals are for the Owner and Store Manager; at least one active Owner always remains.</p>
+        <p className="mt-3 text-xs text-ink/55">Fixed safeguards: cashiers never approve their own returns, change stock, or set credit limits; return approvals are for the Owner and Store Manager; at least one active Owner always remains.</p>
       </div>
     </section>
   );

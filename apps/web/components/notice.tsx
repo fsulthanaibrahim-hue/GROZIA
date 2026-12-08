@@ -32,13 +32,13 @@ export function Notice({ notice, onClose }: { notice: NoticeState; onClose?: () 
       role={ok ? 'status' : 'alert'}
       aria-live={ok ? 'polite' : 'assertive'}
       className={`mb-4 flex items-start gap-2 rounded-md border px-3 py-2.5 text-sm ${
-        ok ? 'border-[#3E8E5A]/30 bg-[#3E8E5A]/10 text-[#1F5A34]' : 'border-red-200 bg-red-50 text-red-800'
+        ok ? 'border-success/30 bg-success/10 text-success-strong' : 'border-danger/20 bg-danger-soft text-danger-ink'
       }`}
     >
       {ok ? <CheckCircle2 size={18} className="mt-px shrink-0" /> : <AlertCircle size={18} className="mt-px shrink-0" />}
       <span className="flex-1">{notice.text}</span>
       {onClose && (
-        <button onClick={onClose} aria-label="Dismiss" className="rounded p-0.5 hover:bg-black/5">
+        <button onClick={onClose} aria-label="Dismiss" className="rounded p-0.5 hover:bg-ink/5">
           <X size={16} />
         </button>
       )}

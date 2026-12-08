@@ -10,10 +10,10 @@ export default function AssistantPage() {
   return (
     <div className="mx-auto max-w-7xl space-y-4">
       <div>
-        <h1 className="font-display flex items-center gap-3 text-3xl font-extrabold tracking-tight sm:text-4xl">
+        <h1 className="font-display flex items-center gap-3.5 text-2xl font-extrabold tracking-tight sm:text-[2rem] sm:leading-tight">
           <HeadingIcon icon={Sparkles} /> AI Assistant
         </h1>
-        <p className="mt-1 text-sm text-[#17261F]/65">
+        <p className="mt-1 text-sm text-ink/65">
           Ask about sales, billing, products, stock, customers, accounts, alerts, complaints and returns. Answers follow your access.
         </p>
       </div>

@@ -3,10 +3,10 @@
 export type StockStatus = 'not_recorded' | 'out' | 'low' | 'ok';
 
 export const STOCK_STATUS: Record<StockStatus, { label: string; className: string }> = {
-  not_recorded: { label: 'Not counted', className: 'bg-slate-100 text-slate-700' },
-  out: { label: 'Out', className: 'bg-[#C8321E]/12 text-[#9E2414]' },
-  low: { label: 'Low', className: 'bg-[#F2B705]/25 text-[#6B4E00]' },
-  ok: { label: 'In stock', className: 'bg-[#1baf7a]/12 text-[#0E6B48]' },
+  not_recorded: { label: 'Not counted', className: 'bg-mist text-ink/75' },
+  out: { label: 'Out', className: 'bg-danger/12 text-danger-strong' },
+  low: { label: 'Low', className: 'bg-accent/25 text-warn-strong' },
+  ok: { label: 'In stock', className: 'bg-success/12 text-success-strong' },
 };
 
 export type Movement = {
@@ -16,19 +16,19 @@ export type Movement = {
   location?: string; location_id?: number; transfer_id?: number | null;
 };
 
-export const MOVEMENT_TONE = (change: number) => (change > 0 ? 'text-[#0E6B48]' : change < 0 ? 'text-[#9E2414]' : 'text-[#17261F]/60');
+export const MOVEMENT_TONE = (change: number) => (change > 0 ? 'text-success-strong' : change < 0 ? 'text-danger-strong' : 'text-ink/60');
 
 /* ------------------------------------------------------------------ batches and expiry (services/api/batches.py) */
 
 export type ExpiryStatus = 'expired' | 'expiring_today' | 'expiring_soon' | 'valid' | 'no_expiry' | 'depleted';
 
 export const EXPIRY: Record<ExpiryStatus, { label: string; className: string }> = {
-  expired: { label: 'Expired', className: 'bg-[#C8321E] text-white' },
-  expiring_today: { label: 'Expires today', className: 'bg-[#C8321E]/12 text-[#9E2414]' },
-  expiring_soon: { label: 'Expiring soon', className: 'bg-[#F2B705]/25 text-[#6B4E00]' },
-  valid: { label: 'Valid', className: 'bg-[#1baf7a]/12 text-[#0E6B48]' },
-  no_expiry: { label: 'No expiry date', className: 'bg-slate-100 text-slate-700' },
-  depleted: { label: 'Used up', className: 'bg-slate-100 text-slate-500' },
+  expired: { label: 'Expired', className: 'bg-danger-fill text-white' },
+  expiring_today: { label: 'Expires today', className: 'bg-danger/12 text-danger-strong' },
+  expiring_soon: { label: 'Expiring soon', className: 'bg-accent/25 text-warn-strong' },
+  valid: { label: 'Valid', className: 'bg-success/12 text-success-strong' },
+  no_expiry: { label: 'No expiry date', className: 'bg-mist text-ink/75' },
+  depleted: { label: 'Used up', className: 'bg-mist text-ink/55' },
 };
 
 export type Batch = {
@@ -97,3 +97,7 @@ export function batchDateError(manufactured: string, expires: string, allowPastE
   if (expires && !allowPastExpiry && expires < today) return 'This expiry date has already passed: expired goods should not be received into stock.';
   return '';
 }
+
+// goods received: the same rule and wording as the API (schemas/inventory.py) and the Godown "Add stock" panel
+export const COST_REQUIRED = 'Enter the purchase cost per unit: what the shop paid for these goods.';
+export const COST_FORMAT = 'Purchase cost: an amount like 42 or 42.50.';

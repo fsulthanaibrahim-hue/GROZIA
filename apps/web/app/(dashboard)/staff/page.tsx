@@ -38,7 +38,7 @@ export default function StaffPage() {
   const done = (msg: string) => { setDialog(null); show('success', msg); list.reload(); };
 
   return (
-    <div className="min-h-full bg-[#EAEFE7] px-4 py-6 text-[#17261F] sm:px-8 sm:py-8">
+    <div className="min-h-full bg-canvas px-4 pb-12 pt-6 text-ink sm:px-6 lg:px-8 lg:pt-8">
       <div className="mx-auto max-w-6xl">
         <PageHeader icon={UserCog} title="Staff Management"
           description="Accounts, roles and page access. Accounts are deactivated, never deleted, so their history stays linked. Every change is recorded in the Audit Logs."
@@ -48,26 +48,26 @@ export default function StaffPage() {
         <dl className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
           {ROLES.map(r => (
             <div key={r} className={`${CARD} px-4 py-3`}>
-              <dt className="text-xs font-medium text-[#17261F]/60">Active {r === 'Store Manager' ? 'managers' : `${r.toLowerCase()}s`}</dt>
+              <dt className="text-xs font-medium text-ink/60">Active {r === 'Store Manager' ? 'managers' : `${r.toLowerCase()}s`}</dt>
               <dd className="font-display text-2xl font-extrabold tabular-nums">{counts[r] ?? 0}</dd>
             </div>
           ))}
         </dl>
 
         <div className={`${CARD} overflow-hidden`}>
-          <div className="flex flex-wrap items-end gap-3 border-b border-[#17261F]/10 p-4">
-            <label className="flex min-w-[220px] flex-1 items-center gap-2 rounded-lg border border-[#17261F]/20 px-3 py-2 focus-within:ring-2 focus-within:ring-[#F2B705]">
-              <Search size={17} className="text-[#17261F]/45" />
+          <div className="flex flex-wrap items-end gap-3 border-b border-ink/10 p-4">
+            <label className="flex min-w-[220px] flex-1 items-center gap-2 rounded-lg border border-ink/20 px-3 py-2 focus-within:ring-2 focus-within:ring-accent">
+              <Search size={17} className="text-ink/45" />
               <span className="sr-only">Search staff</span>
               <input type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Name or email" className="w-full bg-transparent outline-none" />
             </label>
-            <label className="text-sm font-semibold text-[#17261F]/70">Role
-              <select value={role} onChange={e => setRole(e.target.value)} className={`mt-1 block rounded-md border border-[#17261F]/20 bg-white px-2.5 py-2 ${FOCUS}`}>
+            <label className="text-sm font-semibold text-ink/70">Role
+              <select value={role} onChange={e => setRole(e.target.value)} className={`mt-1 block rounded-lg border border-ink/18 bg-surface px-2.5 py-2 ${FOCUS}`}>
                 <option value="">All roles</option>{ROLES.map(r => <option key={r}>{r}</option>)}
               </select>
             </label>
-            <label className="text-sm font-semibold text-[#17261F]/70">Status
-              <select value={status} onChange={e => setStatus(e.target.value as typeof status)} className={`mt-1 block rounded-md border border-[#17261F]/20 bg-white px-2.5 py-2 ${FOCUS}`}>
+            <label className="text-sm font-semibold text-ink/70">Status
+              <select value={status} onChange={e => setStatus(e.target.value as typeof status)} className={`mt-1 block rounded-lg border border-ink/18 bg-surface px-2.5 py-2 ${FOCUS}`}>
                 <option value="all">All</option><option value="active">Active</option><option value="inactive">Deactivated</option>
               </select>
             </label>
@@ -78,7 +78,7 @@ export default function StaffPage() {
             : (
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[820px] text-left text-sm">
-                  <thead className="bg-[#F6F9F4] text-xs uppercase tracking-wide text-[#17261F]/55">
+                  <thead className="bg-mist text-xs uppercase tracking-wide text-ink/55">
                     <tr><th className="px-4 py-2.5 font-semibold">Staff member</th><th className="px-4 py-2.5 font-semibold">Role</th>
                       <th className="px-4 py-2.5 font-semibold">Pages</th><th className="px-4 py-2.5 font-semibold">Last sign-in</th>
                       <th className="px-4 py-2.5 text-right font-semibold">Actions</th></tr>
@@ -87,14 +87,14 @@ export default function StaffPage() {
                     {rows.map(m => {
                       const self = m.email === me?.email;
                       return (
-                        <tr key={m.id} className={`border-t border-[#17261F]/8 align-top ${m.is_active ? '' : 'bg-[#F6F6F4] text-[#17261F]/60'}`}>
+                        <tr key={m.id} className={`border-t border-ink/8 align-top ${m.is_active ? '' : 'bg-mist text-ink/60'}`}>
                           <td className="px-4 py-3">
                             <button onClick={() => setDialog({ kind: 'view', member: m })} className={`text-left font-semibold underline-offset-2 hover:underline ${FOCUS}`}>
                               {m.full_name || m.email}
                             </button>
-                            {self && <span className="ml-1.5 text-xs text-[#17261F]/55">(you)</span>}
-                            <p className="text-xs text-[#17261F]/55">{m.email}</p>
-                            {!m.is_active && <p className="mt-0.5 text-xs text-[#B42318]">Deactivated{m.deactivation_reason ? `: ${m.deactivation_reason}` : ''}</p>}
+                            {self && <span className="ml-1.5 text-xs text-ink/55">(you)</span>}
+                            <p className="text-xs text-ink/55">{m.email}</p>
+                            {!m.is_active && <p className="mt-0.5 text-xs text-danger-strong">Deactivated{m.deactivation_reason ? `: ${m.deactivation_reason}` : ''}</p>}
                           </td>
                           <td className="px-4 py-3">{m.role}</td>
                           <td className="px-4 py-3 text-xs">{m.pages.map(p => PAGE_LABEL[p] ?? p).join(', ') || '—'}</td>
@@ -105,7 +105,7 @@ export default function StaffPage() {
                               <button onClick={() => setDialog({ kind: 'reset', member: m })} className={`${SECONDARY_BTN} px-2.5 py-1.5 text-xs`}><KeyRound size={13} /> Password</button>
                               {m.is_active ? (
                                 <button disabled={self} title={self ? 'You cannot deactivate your own account' : undefined} onClick={() => setDialog({ kind: 'deactivate', member: m })}
-                                  className={`${SECONDARY_BTN} px-2.5 py-1.5 text-xs text-[#B42318]`}><UserX size={13} /> Deactivate</button>
+                                  className={`${SECONDARY_BTN} px-2.5 py-1.5 text-xs text-danger-strong`}><UserX size={13} /> Deactivate</button>
                               ) : (
                                 <button onClick={() => activate(m)} className={`${SECONDARY_BTN} px-2.5 py-1.5 text-xs`}><UserCheck size={13} /> Activate</button>
                               )}
@@ -120,7 +120,7 @@ export default function StaffPage() {
             )}
           {list.data && <Pagination page={list.page} pages={list.data.pages} onPage={list.setPage} busy={list.loading} label="Staff" />}
         </div>
-        <p className="mt-3 flex items-center gap-1.5 text-xs text-[#17261F]/55"><ShieldCheck size={14} /> Staff Management, Audit Logs and business settings are always Owner-only, whatever pages are ticked. At least one active Owner always remains.</p>
+        <p className="mt-3 flex items-center gap-1.5 text-xs text-ink/55"><ShieldCheck size={14} /> Staff Management, Audit Logs and business settings are always Owner-only, whatever pages are ticked. At least one active Owner always remains.</p>
       </div>
 
       {dialog?.kind === 'add' && <AddStaff onClose={() => setDialog(null)} onDone={done} />}
@@ -137,8 +137,8 @@ function Field({ id, label, error, children, hint }: { id: string; label: string
     <div>
       <label htmlFor={id} className="mb-1 block text-sm font-semibold">{label}</label>
       {children}
-      {hint && !error && <p className="mt-1 text-xs text-[#17261F]/55">{hint}</p>}
-      {error && <p id={`${id}-err`} role="alert" className="mt-1 text-xs font-medium text-[#9E2414]">{error}</p>}
+      {hint && !error && <p className="mt-1 text-xs text-ink/55">{hint}</p>}
+      {error && <p id={`${id}-err`} role="alert" className="mt-1 text-xs font-medium text-danger-strong">{error}</p>}
     </div>
   );
 }
@@ -151,7 +151,7 @@ function PageTicks({ pages, value, onChange }: { pages: string[]; value: string[
         {pages.map(p => {
           const on = value.includes(p);
           return (
-            <label key={p} className={`flex cursor-pointer items-center gap-2 rounded-md border px-3 py-1.5 text-sm has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[#F2B705] ${on ? 'border-[#17261F] bg-[#17261F] text-[#EAEFE7]' : 'border-[#17261F]/20 hover:bg-[#F6F9F4]'}`}>
+            <label key={p} className={`flex cursor-pointer items-center gap-2 rounded-md border px-3 py-1.5 text-sm has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent ${on ? 'border-primary bg-primary text-on-primary' : 'border-ink/20 hover:bg-mist'}`}>
               <input type="checkbox" className="sr-only" checked={on} onChange={() => onChange(on ? value.filter(x => x !== p) : [...value, p].sort())} />
               {PAGE_LABEL[p] ?? p}
             </label>
@@ -210,7 +210,7 @@ function AddStaff({ onClose, onDone }: { onClose: () => void; onDone: (m: string
           <input id="s-pw" type="password" autoComplete="new-password" value={f.password} onChange={e => setF({ ...f, password: e.target.value })} className={INPUT} />
         </Field>
         <div className="sm:col-span-2">{roles && <PageTicks pages={roles.pages} value={shownPages} onChange={setPages} />}</div>
-        {error && <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 sm:col-span-2">{error}</p>}
+        {error && <p role="alert" className="rounded-xl border border-danger/20 bg-danger-soft px-3.5 py-2.5 text-sm text-danger-ink sm:col-span-2">{error}</p>}
       </div>
     </Modal>
   );
@@ -252,9 +252,9 @@ function EditStaff({ member, self, onClose, onDone }: { member: StaffMember; sel
             {ROLES.map(r => <option key={r}>{r}</option>)}
           </select>
         </Field>
-        <p className="text-xs text-[#17261F]/55 sm:col-span-2">Sign-in email: <b>{member.email}</b> (it is on their bills and history, so it cannot change once the account has been used).</p>
+        <p className="text-xs text-ink/55 sm:col-span-2">Sign-in email: <b>{member.email}</b> (it is on their bills and history, so it cannot change once the account has been used).</p>
         {!roleChanged && roles && <div className="sm:col-span-2"><PageTicks pages={roles.pages} value={pages} onChange={setPages} /></div>}
-        {error && <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 sm:col-span-2">{error}</p>}
+        {error && <p role="alert" className="rounded-xl border border-danger/20 bg-danger-soft px-3.5 py-2.5 text-sm text-danger-ink sm:col-span-2">{error}</p>}
       </div>
     </Modal>
   );
@@ -301,7 +301,7 @@ function Deactivate({ member, onClose, onDone }: { member: StaffMember; onClose:
     <Modal title="Deactivate account?" onClose={onClose} footer={<>
       <button onClick={onClose} className={`flex-1 ${SECONDARY_BTN}`}>Keep active</button>
       <button onClick={submit} disabled={busy || reason.trim().length < 3}
-        className={`flex flex-1 items-center justify-center gap-2 rounded-md bg-[#B42318] px-4 py-2.5 font-semibold text-white hover:bg-[#8F1C13] disabled:opacity-50 ${FOCUS}`}>
+        className={`flex flex-1 items-center justify-center gap-2 rounded-md bg-danger-hover px-4 py-2.5 font-semibold text-white hover:bg-danger-hover disabled:opacity-50 ${FOCUS}`}>
         {busy ? 'Deactivating…' : 'Deactivate'}</button></>}>
       <div className="space-y-3 px-6 py-5 text-sm">
         <p><b>{member.email}</b> ({member.role}) will be signed out and unable to sign in. Their bills and history stay. You can activate them again later.</p>
@@ -317,12 +317,12 @@ function Activity({ member, onClose }: { member: StaffMember; onClose: () => voi
   const [d, setD] = useState<StaffDetail | null>(null);
   const [error, setError] = useState('');
   useEffect(() => { getJSON<StaffDetail>(`/api/staff/${member.id}`).then(x => x && setD(x)).catch(e => setError(e.message)); }, [member.id]);
-  const list = (rows: StaffDetail['activity'], empty: string) => rows.length === 0 ? <p className="text-sm text-[#17261F]/55">{empty}</p> : (
-    <ul className="divide-y divide-[#17261F]/8 rounded-lg border border-[#17261F]/10 text-sm">
+  const list = (rows: StaffDetail['activity'], empty: string) => rows.length === 0 ? <p className="text-sm text-ink/55">{empty}</p> : (
+    <ul className="divide-y divide-ink/8 rounded-lg border border-ink/10 text-sm">
       {rows.map(a => (
         <li key={a.id} className="px-3 py-2">
-          <p className="font-semibold">{actionLabel(a.action)} <span className="font-normal text-[#17261F]/55">· {a.at ? dateTime(a.at) : ''}{a.by !== member.email ? ` · by ${a.by}` : ''}</span></p>
-          {(a.details || a.reason) && <p className="text-xs text-[#17261F]/65">{a.details}{a.reason ? ` · ${a.reason}` : ''}</p>}
+          <p className="font-semibold">{actionLabel(a.action)} <span className="font-normal text-ink/55">· {a.at ? dateTime(a.at) : ''}{a.by !== member.email ? ` · by ${a.by}` : ''}</span></p>
+          {(a.details || a.reason) && <p className="text-xs text-ink/65">{a.details}{a.reason ? ` · ${a.reason}` : ''}</p>}
         </li>
       ))}
     </ul>
@@ -336,7 +336,7 @@ function Activity({ member, onClose }: { member: StaffMember; onClose: () => voi
             <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
               {[['Role', d.role], ['Status', d.is_active ? 'Active' : 'Deactivated'], ['Bills made', String(d.bills)], ['Shifts', String(d.shifts)],
                 ['Email', d.email], ['Added', d.created_at ? dateTime(d.created_at) : 'Before records'], ['Last sign-in', d.last_login_at ? dateTime(d.last_login_at) : 'Never']].map(([k, v]) => (
-                <div key={k}><dt className="text-xs text-[#17261F]/55">{k}</dt><dd className="break-words font-semibold">{v}</dd></div>
+                <div key={k}><dt className="text-xs text-ink/55">{k}</dt><dd className="break-words font-semibold">{v}</dd></div>
               ))}
             </dl>
             <section><h3 className="mb-2 font-display font-semibold">Changes to this account</h3>{list(d.account_changes, 'No changes recorded.')}</section>

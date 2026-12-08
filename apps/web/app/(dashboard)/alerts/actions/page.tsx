@@ -22,9 +22,9 @@ export default function ActionHistoryPage() {
 
   return (
     <section className={CARD}>
-      <div className="flex flex-wrap items-end justify-between gap-3 border-b border-[#17261F]/10 p-4">
-        <p className="text-sm text-[#17261F]/65">Every decision and reply, newest first. History cannot be edited or deleted.</p>
-        <label className="text-xs font-semibold text-[#17261F]/70">Action
+      <div className="flex flex-wrap items-end justify-between gap-3 border-b border-ink/10 p-4">
+        <p className="text-sm text-ink/65">Every decision and reply, newest first. History cannot be edited or deleted.</p>
+        <label className="text-xs font-semibold text-ink/70">Action
           <select value={type} onChange={e => setType(e.target.value)} className={`mt-1 block ${SMALL_INPUT}`}>
             <option value="">All actions</option>
             {Object.entries(ACTION_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
@@ -33,25 +33,25 @@ export default function ActionHistoryPage() {
       </div>
       {error && <div className="p-4"><ErrorBox message={error} /></div>}
       {rows === null ? <div className="p-4"><Skeleton rows={4} h="h-10" /></div> : rows.length === 0 ? (
-        <p className="px-5 py-14 text-center text-sm text-[#17261F]/60">No actions recorded yet.</p>
+        <p className="px-5 py-14 text-center text-sm text-ink/60">No actions recorded yet.</p>
       ) : (
         <div className="overflow-x-auto">
           <table className="m-hide-4 m-hide-5 m-hide-6 m-hide-7 w-full text-left text-sm sm:min-w-[900px]">
-            <thead><tr className="border-b border-[#17261F]/10 text-xs text-[#17261F]/60">
+            <thead><tr className="border-b border-ink/10 text-xs text-ink/60">
               {['When', 'Request', 'Action', 'By', 'Previous status', 'New status', 'Remarks'].map(h => <th key={h} className="px-4 py-2.5 font-medium">{h}</th>)}
             </tr></thead>
             <tbody>
               {rows.map(a => (
-                <tr key={a.id} className="border-b border-[#17261F]/8 align-top last:border-b-0">
-                  <td className="whitespace-nowrap px-4 py-3 text-[#17261F]/75">{dateTime(a.at)}</td>
+                <tr key={a.id} className="border-b border-ink/8 align-top last:border-b-0">
+                  <td className="whitespace-nowrap px-4 py-3 text-ink/75">{dateTime(a.at)}</td>
                   <td className="px-4 py-3 tabular-nums">
                     {a.alert_id ? <Link href={`/alerts/${a.alert_id}`} className={`inline-block py-1 font-semibold underline-offset-2 hover:underline ${FOCUS}`}>{a.return_number}</Link> : a.return_number}
                   </td>
                   <td className="px-4 py-3 font-semibold">{ACTION_LABEL[a.action_type] ?? a.action_type}</td>
-                  <td className="px-4 py-3">{a.by}<span className="block text-xs text-[#17261F]/55">{a.role}</span></td>
+                  <td className="px-4 py-3">{a.by}<span className="block text-xs text-ink/55">{a.role}</span></td>
                   <td className="px-4 py-3">{statusLabel(a.previous_status)}</td>
                   <td className="px-4 py-3">{statusLabel(a.new_status)}</td>
-                  <td className="max-w-[320px] px-4 py-3 text-[#17261F]/80">{a.remarks ?? '—'}</td>
+                  <td className="max-w-[320px] px-4 py-3 text-ink/80">{a.remarks ?? '—'}</td>
                 </tr>
               ))}
             </tbody>

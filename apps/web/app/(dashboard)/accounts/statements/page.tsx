@@ -39,10 +39,10 @@ export default function StatementsPage() {
   const tabs: [Tab, string][] = [['pnl', 'Profit & loss'], ['bs', 'Balance sheet'], ['tb', 'Trial balance'], ['gl', 'General ledger']];
   return (
     <div className="space-y-4">
-      <div role="tablist" aria-label="Statements" className="inline-flex flex-wrap rounded-lg border border-[#17261F]/15 bg-white p-1">
+      <div role="tablist" aria-label="Statements" className="inline-flex max-w-full flex-wrap gap-0.5 rounded-xl border border-ink/8 bg-surface p-1 shadow-[var(--shadow-card)]">
         {tabs.map(([k, l]) => (
           <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
-            className={`rounded-md px-3 py-1.5 text-sm font-semibold ${FOCUS} ${tab === k ? 'bg-[#17261F] text-[#EAEFE7]' : 'text-[#17261F]/70 hover:bg-[#F6F9F4]'}`}>{l}</button>
+            className={`rounded-lg px-3.5 py-1.5 text-sm font-semibold transition ${FOCUS} ${tab === k ? 'bg-primary text-on-primary shadow-sm' : 'text-ink/65 hover:bg-mist hover:text-ink'}`}>{l}</button>
         ))}
       </div>
       {tab === 'pnl' && <ProfitLoss />}
@@ -58,22 +58,22 @@ function CompletenessNote({ c }: { c: Completeness }) {
   return (
     <>
       {!c.complete && (
-        <p role="alert" className="flex items-start gap-2 rounded-lg bg-[#FFF6DD] px-4 py-3 text-sm text-[#6B4E00]">
+        <p role="alert" className="flex items-start gap-2 rounded-lg bg-warn-soft px-4 py-3 text-sm text-warn-strong">
           <AlertTriangle size={18} className="mt-0.5 shrink-0" />
           <span>Partial: {missing.map(([k, n]) => `${n} ${k.replace('_', ' ')}`).join(', ')} saved before the ledger existed are not posted yet, so they are left out.{' '}
             <Link href="/accounts/ledger" className="font-semibold underline">Review older records</Link></span>
         </p>
       )}
-      {c.bill_lines_without_cost > 0 && <p className="text-xs text-[#8A5A00]">{c.bill_lines_without_cost} sold line(s) have no purchase cost recorded, so their cost of goods is missing (never guessed).</p>}
+      {c.bill_lines_without_cost > 0 && <p className="text-xs text-warn-strong">{c.bill_lines_without_cost} sold line(s) have no purchase cost recorded, so their cost of goods is missing (never guessed).</p>}
     </>
   );
 }
 
 function Line({ label, amount, strong, indent, tone }: { label: string; amount: number; strong?: boolean; indent?: boolean; tone?: boolean }) {
   return (
-    <tr className={strong ? 'border-t border-[#17261F]/20 font-semibold' : ''}>
-      <td className={`py-1.5 ${indent ? 'pl-6 text-[#17261F]/75' : ''}`}>{label}</td>
-      <td className={`py-1.5 text-right tabular-nums ${tone && amount < 0 ? 'text-[#9E2414]' : ''}`}>{inr(amount || 0)}</td>
+    <tr className={strong ? 'border-t border-ink/20 font-semibold' : ''}>
+      <td className={`py-1.5 ${indent ? 'pl-6 text-ink/75' : ''}`}>{label}</td>
+      <td className={`py-1.5 text-right tabular-nums ${tone && amount < 0 ? 'text-danger-strong' : ''}`}>{inr(amount || 0)}</td>
     </tr>
   );
 }
@@ -101,7 +101,7 @@ function ProfitLoss() {
               <Line label={p.net_profit >= 0 ? 'Net profit' : 'Net loss'} amount={p.net_profit} strong tone />
             </tbody>
           </table>
-          <p className="text-xs text-[#17261F]/60">{p.date_from} to {p.date_to} · {p.basis}. GST collected is a liability (owed to the government), never income.</p>
+          <p className="text-xs text-ink/60">{p.date_from} to {p.date_to} · {p.basis}. GST collected is a liability (owed to the government), never income.</p>
         </>
       )}
     </section>
@@ -130,7 +130,7 @@ function BalanceSheet() {
       {!b ? <Skeleton rows={4} h="h-8" /> : (
         <>
           <CompletenessNote c={b.completeness} />
-          {b.warnings.map(w => <p key={w} className="flex items-start gap-2 rounded-lg bg-[#FDECEA] px-4 py-3 text-sm text-[#8A1F11]"><AlertTriangle size={18} className="mt-0.5 shrink-0" />{w}</p>)}
+          {b.warnings.map(w => <p key={w} className="flex items-start gap-2 rounded-lg bg-danger-soft px-4 py-3 text-sm text-danger-ink"><AlertTriangle size={18} className="mt-0.5 shrink-0" />{w}</p>)}
           <div className="grid gap-6 lg:grid-cols-2">
             {block('Assets', b.assets, b.total_assets)}
             <div>
@@ -139,7 +139,7 @@ function BalanceSheet() {
               <table className="w-full text-sm"><tbody><Line label="Liabilities + equity" amount={b.total_liabilities + b.total_equity} strong /></tbody></table>
             </div>
           </div>
-          <p className={`flex items-center gap-2 text-sm font-semibold ${b.balanced ? 'text-[#1F5A34]' : 'text-[#9E2414]'}`}>
+          <p className={`flex items-center gap-2 text-sm font-semibold ${b.balanced ? 'text-success-strong' : 'text-danger-strong'}`}>
             {b.balanced ? <CheckCircle2 size={17} /> : <AlertTriangle size={17} />} Assets {b.balanced ? '=' : '≠'} Liabilities + Equity
           </p>
         </>
@@ -155,15 +155,15 @@ function TrialBalance() {
     <section className={`${CARD} space-y-4 p-5`} aria-label="Trial balance">
       <AsOf value={asOf} onChange={setAsOf} />
       {error && <ErrorBox message={error} />}
-      {!t ? <Skeleton rows={4} h="h-8" /> : t.rows.length === 0 ? <p className="text-sm text-[#17261F]/60">No posted entries up to this date.</p> : (
+      {!t ? <Skeleton rows={4} h="h-8" /> : t.rows.length === 0 ? <p className="text-sm text-ink/60">No posted entries up to this date.</p> : (
         <table className="w-full max-w-3xl text-sm">
-          <thead className="text-left text-xs uppercase tracking-wide text-[#17261F]/55"><tr><th className="py-1">Code</th><th className="py-1">Account</th><th className="py-1 text-right">Debit</th><th className="py-1 text-right">Credit</th></tr></thead>
+          <thead className="text-left text-xs uppercase tracking-wide text-ink/55"><tr><th className="py-1">Code</th><th className="py-1">Account</th><th className="py-1 text-right">Debit</th><th className="py-1 text-right">Credit</th></tr></thead>
           <tbody>
             {t.rows.map(r => (
-              <tr key={r.code} className="border-t border-[#17261F]/8"><td className="py-1.5 font-mono text-xs">{r.code}</td><td className="py-1.5">{r.name}</td>
+              <tr key={r.code} className="border-t border-ink/8"><td className="py-1.5 font-mono text-xs">{r.code}</td><td className="py-1.5">{r.name}</td>
                 <td className="py-1.5 text-right tabular-nums">{r.debit ? inr(r.debit) : ''}</td><td className="py-1.5 text-right tabular-nums">{r.credit ? inr(r.credit) : ''}</td></tr>
             ))}
-            <tr className="border-t-2 border-[#17261F]/25 font-semibold"><td colSpan={2} className="py-2">Totals {t.balanced ? '(balanced)' : '(NOT balanced)'}</td>
+            <tr className="border-t-2 border-ink/25 font-semibold"><td colSpan={2} className="py-2">Totals {t.balanced ? '(balanced)' : '(NOT balanced)'}</td>
               <td className="py-2 text-right tabular-nums">{inr(t.total_debit)}</td><td className="py-2 text-right tabular-nums">{inr(t.total_credit)}</td></tr>
           </tbody>
         </table>
@@ -201,16 +201,16 @@ function GeneralLedger() {
       {!g ? <Skeleton rows={4} h="h-8" /> : (
         <>
           <table className="w-full text-sm">
-            <thead className="text-left text-xs uppercase tracking-wide text-[#17261F]/55"><tr><th className="py-1">Date</th><th className="py-1">Entry</th><th className="py-1">Description</th>
+            <thead className="text-left text-xs uppercase tracking-wide text-ink/55"><tr><th className="py-1">Date</th><th className="py-1">Entry</th><th className="py-1">Description</th>
               <th className="py-1 text-right">Debit</th><th className="py-1 text-right">Credit</th><th className="py-1 text-right">Balance</th></tr></thead>
             <tbody>
-              <tr className="border-t border-[#17261F]/8 text-[#17261F]/70"><td colSpan={5} className="py-1.5">Opening balance</td><td className="py-1.5 text-right tabular-nums">{inr(g.opening_balance)}</td></tr>
+              <tr className="border-t border-ink/8 text-ink/70"><td colSpan={5} className="py-1.5">Opening balance</td><td className="py-1.5 text-right tabular-nums">{inr(g.opening_balance)}</td></tr>
               {g.items.map((r, i) => (
-                <tr key={i} className="border-t border-[#17261F]/8"><td className="py-1.5 tabular-nums">{r.date}</td><td className="py-1.5 font-mono text-xs">{r.ref}</td><td className="py-1.5">{r.description}</td>
+                <tr key={i} className="border-t border-ink/8"><td className="py-1.5 tabular-nums">{r.date}</td><td className="py-1.5 font-mono text-xs">{r.ref}</td><td className="py-1.5">{r.description}</td>
                   <td className="py-1.5 text-right tabular-nums">{r.debit ? inr(r.debit) : ''}</td><td className="py-1.5 text-right tabular-nums">{r.credit ? inr(r.credit) : ''}</td>
                   <td className="py-1.5 text-right tabular-nums">{inr(r.balance)}</td></tr>
               ))}
-              <tr className="border-t-2 border-[#17261F]/25 font-semibold"><td colSpan={5} className="py-2">Closing balance</td><td className="py-2 text-right tabular-nums">{inr(g.closing_balance)}</td></tr>
+              <tr className="border-t-2 border-ink/25 font-semibold"><td colSpan={5} className="py-2">Closing balance</td><td className="py-2 text-right tabular-nums">{inr(g.closing_balance)}</td></tr>
             </tbody>
           </table>
           {g.pages > 1 && <Pagination page={g.page} pages={g.pages} onPage={setPage} label="Ledger lines" />}

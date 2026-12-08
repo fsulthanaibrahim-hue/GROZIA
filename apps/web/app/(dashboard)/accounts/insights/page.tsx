@@ -22,10 +22,10 @@ import { hardRedirect } from '@/lib/navigation';
  * analysis and answers questions in the side panel; GROZIA's own findings are always labelled as calculated, not AI.
  */
 
-const GOOD = 'text-[#1F7A4D]';
-const BAD = 'text-[#B42318]';
-const MUTED = 'text-[#17261F]/55';
-const BTN = `inline-flex items-center gap-2 rounded-lg border border-[#17261F]/15 bg-white px-3 py-2 text-sm font-semibold hover:bg-[#F6F9F4] disabled:opacity-60 ${FOCUS}`;
+const GOOD = 'text-success';
+const BAD = 'text-danger-strong';
+const MUTED = 'text-ink/55';
+const BTN = `inline-flex items-center gap-2 rounded-lg border border-ink/15 bg-surface px-3 py-2 text-sm font-semibold hover:bg-mist disabled:opacity-60 ${FOCUS}`;
 
 const signed = (n: number) => `${n < 0 ? '−' : ''}${inr(Math.abs(n))}`;
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -101,8 +101,8 @@ export default function AccountsOverviewPage() {
             <RefreshCw size={15} className={loading ? 'animate-spin' : ''} aria-hidden="true" /> Refresh figures
           </button>
           <button onClick={openAI} disabled={!data} aria-haspopup="dialog" aria-expanded={aiOpen}
-            className={`inline-flex items-center gap-2 rounded-lg bg-[#17261F] px-3 py-2 text-sm font-semibold text-[#EAEFE7] hover:bg-[#25392F] disabled:opacity-60 ${FOCUS}`}>
-            <Sparkles size={15} className="text-[#F2B705]" aria-hidden="true" /> Ask AI
+            className={`inline-flex items-center gap-2 rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-on-primary hover:bg-primary-hover disabled:opacity-60 ${FOCUS}`}>
+            <Sparkles size={15} aria-hidden="true" /> Ask AI
           </button>
         </div>
       </div>
@@ -111,7 +111,7 @@ export default function AccountsOverviewPage() {
       {!current ? (!error && valid && <Skeleton rows={4} h="h-28" />) : (
         <div className={`space-y-5 transition-opacity ${loading ? 'opacity-60' : ''}`} aria-busy={loading}>
           <p className={`text-sm ${MUTED}`}>
-            <b className="text-[#17261F]">{current.range.label}</b> · compared with {current.range.compared_with}
+            <b className="text-ink">{current.range.label}</b> · compared with {current.range.compared_with}
           </p>
           <KpiCards f={current} />
           <AlertBanner f={current} />
@@ -142,9 +142,9 @@ function Section({ id, icon: Icon, title, subtitle, action, children, className 
 }) {
   return (
     <section id={id} aria-labelledby={id ? `${id}-h` : undefined} className={`${CARD} min-w-0 scroll-mt-4 ${className}`}>
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#17261F]/8 px-4 py-3 sm:px-5">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-ink/8 px-4 py-3 sm:px-5">
         <div className="flex min-w-0 items-center gap-2.5">
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#E3F2E8] text-[#1F7A4D]"><Icon size={16} aria-hidden="true" /></span>
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-success-soft text-success"><Icon size={16} aria-hidden="true" /></span>
           <div className="min-w-0">
             <h2 id={id ? `${id}-h` : undefined} className="font-display text-base font-semibold leading-tight">{title}</h2>
             {subtitle && <p className={`truncate text-xs ${MUTED}`}>{subtitle}</p>}
@@ -176,7 +176,7 @@ function Change({ cur, prev, change, invert = false, prevLabel, compact = false 
   const Icon = p > 0 ? ArrowUpRight : p < 0 ? ArrowDownRight : Minus;
   return (
     <span className="inline-flex flex-wrap items-center gap-x-1.5 text-xs">
-      <span className={`inline-flex items-center gap-0.5 rounded-md px-1.5 py-0.5 font-semibold ${p === 0 ? 'bg-[#17261F]/6 text-[#17261F]/70' : good ? 'bg-[#E3F2E8] text-[#1F7A4D]' : 'bg-[#FDECEA] text-[#B42318]'}`}>
+      <span className={`inline-flex items-center gap-0.5 rounded-md px-1.5 py-0.5 font-semibold ${p === 0 ? 'bg-ink/6 text-ink/70' : good ? 'bg-success-soft text-success' : 'bg-danger-soft text-danger-strong'}`}>
         <Icon size={12} aria-hidden="true" /> {p > 0 ? '+' : ''}{p.toFixed(1)}%
       </span>
       {!compact && <span className={MUTED}>vs {signed(prev)}{prevLabel ? ` ${prevLabel}` : ''}</span>}
@@ -186,9 +186,9 @@ function Change({ cur, prev, change, invert = false, prevLabel, compact = false 
 
 function MiniStat({ label, value, hint, tone }: { label: string; value: React.ReactNode; hint?: React.ReactNode; tone?: 'good' | 'bad' | 'warn' }) {
   return (
-    <div className="min-w-0 rounded-lg bg-[#F6F9F4] px-3 py-2.5">
+    <div className="min-w-0 rounded-lg bg-mist px-3 py-2.5">
       <dt className={`truncate text-xs ${MUTED}`}>{label}</dt>
-      <dd className={`font-display mt-0.5 truncate text-lg font-bold tabular-nums ${tone === 'good' ? GOOD : tone === 'bad' ? BAD : tone === 'warn' ? 'text-[#9A6700]' : ''}`}>{value}</dd>
+      <dd className={`font-display mt-0.5 truncate text-lg font-bold tabular-nums ${tone === 'good' ? GOOD : tone === 'bad' ? BAD : tone === 'warn' ? 'text-warn-strong' : ''}`}>{value}</dd>
       {hint && <dd className={`truncate text-[11px] ${MUTED}`}>{hint}</dd>}
     </div>
   );
@@ -210,7 +210,7 @@ function KpiCards({ f }: { f: Figures }) {
       tone: c.net_profit > 0 ? 'good' : c.net_profit < 0 ? 'bad' : undefined,
       hint: c.cogs_complete
         ? (c.profit_margin === null ? 'No revenue to compare' : `Net margin ${pct(c.profit_margin)}`)
-        : <span className="font-semibold text-[#9A6700]">Overstated: some purchase costs missing</span> },
+        : <span className="font-semibold text-warn-strong">Overstated: some purchase costs missing</span> },
   ];
   return (
     <dl className="grid grid-cols-2 gap-3 xl:grid-cols-4">
@@ -219,8 +219,8 @@ function KpiCards({ f }: { f: Figures }) {
         return (
           <div key={k.key} className={`${CARD} min-w-0 p-3 sm:p-4`}>
             <div className="flex items-start justify-between gap-2">
-              <dt className="text-sm font-medium text-[#17261F]/70">{k.label}</dt>
-              <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${k.tone === 'bad' ? 'bg-[#FDECEA] text-[#B42318]' : 'bg-[#E3F2E8] text-[#1F7A4D]'}`}>
+              <dt className="text-sm font-medium text-ink/70">{k.label}</dt>
+              <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${k.tone === 'bad' ? 'bg-danger-soft text-danger-strong' : 'bg-success-soft text-success'}`}>
                 <Icon size={16} aria-hidden="true" />
               </span>
             </div>
@@ -295,9 +295,9 @@ function buildAlerts(f: Figures, pages: string[]): Alert[] {
 }
 
 const SEVERITY_STYLE = {
-  high: { badge: 'bg-[#FDECEA] text-[#B42318]', icon: ShieldAlert, label: 'High' },
-  medium: { badge: 'bg-[#FFF4D6] text-[#8A5A00]', icon: AlertTriangle, label: 'Medium' },
-  low: { badge: 'bg-[#17261F]/6 text-[#17261F]/70', icon: Info, label: 'Low' },
+  high: { badge: 'bg-danger-soft text-danger-strong', icon: ShieldAlert, label: 'High' },
+  medium: { badge: 'bg-warn-soft text-warn-strong', icon: AlertTriangle, label: 'Medium' },
+  low: { badge: 'bg-ink/6 text-ink/70', icon: Info, label: 'Low' },
 } as const;
 
 function AlertBanner({ f }: { f: Figures }) {
@@ -308,10 +308,10 @@ function AlertBanner({ f }: { f: Figures }) {
   if (!high && !medium) return null;
   const top = alerts[0];
   return (
-    <a href="#financial-alerts" className={`flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border px-4 py-2.5 text-sm ${high ? 'border-[#B42318]/25 bg-[#FDECEA]/60' : 'border-[#F2B705]/40 bg-[#FFF8E1]'} hover:brightness-[0.98] ${FOCUS}`}>
-      <CircleAlert size={17} className={high ? BAD : 'text-[#9A6700]'} aria-hidden="true" />
+    <a href="#financial-alerts" className={`flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border px-4 py-2.5 text-sm ${high ? 'border-danger-strong/25 bg-danger-soft/60' : 'border-accent/40 bg-warn-soft'} hover:brightness-[0.98] ${FOCUS}`}>
+      <CircleAlert size={17} className={high ? BAD : 'text-warn-strong'} aria-hidden="true" />
       <b>{plural(high + medium, 'financial alert')} {high + medium === 1 ? 'needs' : 'need'} attention</b>
-      <span className="min-w-0 flex-1 truncate text-[#17261F]/70">{top.title}{high + medium > 1 ? ` and ${high + medium - 1} more` : ''}</span>
+      <span className="min-w-0 flex-1 truncate text-ink/70">{top.title}{high + medium > 1 ? ` and ${high + medium - 1} more` : ''}</span>
       <span className="inline-flex items-center gap-1 font-semibold">View <ChevronDown size={14} aria-hidden="true" /></span>
     </a>
   );
@@ -335,7 +335,7 @@ function ProfitLoss({ f, className }: { f: Figures; className?: string }) {
   ];
   return (
     <Section icon={BarChart3} title="Profit & loss" subtitle={`${f.range.label} vs ${f.range.compared_with}`} className={className}
-      action={<Link href="/accounts/profit-loss" className={`inline-flex items-center gap-1 text-xs font-semibold text-[#1F7A4D] hover:underline ${FOCUS}`}>Full statement <ExternalLink size={12} aria-hidden="true" /></Link>}>
+      action={<Link href="/accounts/profit-loss" className={`inline-flex items-center gap-1 text-xs font-semibold text-success hover:underline ${FOCUS}`}>Full statement <ExternalLink size={12} aria-hidden="true" /></Link>}>
       <table className="w-full text-sm">
         <caption className="sr-only">Profit and loss for {f.range.label}</caption>
         <thead>
@@ -350,10 +350,10 @@ function ProfitLoss({ f, className }: { f: Figures; className?: string }) {
             const v = c[r.key] as number;
             const result = r.kind === 'result';
             return (
-              <tr key={r.key} className={`${r.kind === 'total' || result ? 'border-t border-[#17261F]/12 font-semibold' : ''} ${result ? (v < 0 ? 'bg-[#FDECEA]/60' : 'bg-[#E3F2E8]/60') : ''}`}>
-                <th scope="row" className={`py-1.5 text-left font-[inherit] ${r.kind === 'less' || r.kind === 'info' ? 'pl-3 font-normal text-[#17261F]/80' : ''} ${result ? 'pl-2' : ''}`}>
+              <tr key={r.key} className={`${r.kind === 'total' || result ? 'border-t border-ink/12 font-semibold' : ''} ${result ? (v < 0 ? 'bg-danger-soft/60' : 'bg-success-soft/60') : ''}`}>
+                <th scope="row" className={`py-1.5 text-left font-[inherit] ${r.kind === 'less' || r.kind === 'info' ? 'pl-3 font-normal text-ink/80' : ''} ${result ? 'pl-2' : ''}`}>
                   {r.kind === 'less' && <span className={MUTED}>Less </span>}{r.label}
-                  {r.note && <span className={`ml-1.5 whitespace-nowrap rounded px-1 py-px text-[10px] font-semibold ${r.note === 'incomplete' ? 'bg-[#FFF4D6] text-[#8A5A00]' : 'text-[#17261F]/50'}`}>{r.note === 'incomplete' ? r.note : `(${r.note})`}</span>}
+                  {r.note && <span className={`ml-1.5 whitespace-nowrap rounded px-1 py-px text-[10px] font-semibold ${r.note === 'incomplete' ? 'bg-warn-soft text-warn-strong' : 'text-ink/50'}`}>{r.note === 'incomplete' ? r.note : `(${r.note})`}</span>}
                 </th>
                 <td className={`whitespace-nowrap py-1.5 pl-2 text-right tabular-nums ${r.kind === 'info' ? MUTED : ''} ${result ? `pr-2 ${v < 0 ? BAD : GOOD}` : ''}`}>
                   {r.kind === 'less' && v !== 0 ? `−${inr(Math.abs(v))}` : signed(v)}
@@ -367,7 +367,7 @@ function ProfitLoss({ f, className }: { f: Figures; className?: string }) {
         </tbody>
       </table>
       {!c.cogs_complete && (
-        <p className="mt-3 rounded-md bg-[#FFF8E1] px-3 py-2 text-xs text-[#6B4E00]">
+        <p className="mt-3 rounded-md bg-warn-soft px-3 py-2 text-xs text-warn-strong">
           {plural(c.uncosted_lines, 'sold line')} ({inr(c.uncosted_sales_value)}) have no purchase cost, so their profit can&rsquo;t be determined;
           cost of goods sold leaves them out rather than counting them as zero.
         </p>
@@ -400,7 +400,7 @@ function RevenueAnalysis({ f, className }: { f: Figures; className?: string }) {
             legend={[{ name: 'Net revenue', color: SERIES[0] }, { name: 'Gross profit', color: SERIES[1] }]} format={inr} />
         )}
       </div>
-      <div className="mt-5 grid gap-5 border-t border-[#17261F]/8 pt-4 md:grid-cols-2">
+      <div className="mt-5 grid gap-5 border-t border-ink/8 pt-4 md:grid-cols-2">
         <div>
           <h3 className="mb-2.5 text-sm font-semibold">Payment methods</h3>
           {r.payment_mix.every(m => !m.amount) ? <Empty>No payments in this period.</Empty> : (
@@ -415,7 +415,7 @@ function RevenueAnalysis({ f, className }: { f: Figures; className?: string }) {
                 <thead><tr className={`text-xs ${MUTED}`}><th scope="col" className="py-1 text-left font-medium">Category</th><th scope="col" className="py-1 text-right font-medium">Sales</th><th scope="col" className="py-1 text-right font-medium">Gross profit</th></tr></thead>
                 <tbody>
                   {cats.map(x => (
-                    <tr key={x.category} className="border-t border-[#17261F]/6">
+                    <tr key={x.category} className="border-t border-ink/6">
                       <td className="max-w-0 truncate py-1.5 pr-2">{x.category} <span className={`text-xs ${MUTED}`}>{pct(x.share_pct)}</span></td>
                       <td className="py-1.5 text-right tabular-nums">{inr(x.net_sales)}</td>
                       <td className={`py-1.5 pl-2 text-right tabular-nums ${x.gross_profit !== null && x.gross_profit < 0 ? BAD : ''}`}>
@@ -426,7 +426,7 @@ function RevenueAnalysis({ f, className }: { f: Figures; className?: string }) {
                 </tbody>
               </table>
               {r.by_category.length > 5 && (
-                <button onClick={() => setAllCats(v => !v)} className={`mt-1.5 text-xs font-semibold text-[#1F7A4D] hover:underline ${FOCUS}`}>
+                <button onClick={() => setAllCats(v => !v)} className={`mt-1.5 text-xs font-semibold text-success hover:underline ${FOCUS}`}>
                   {allCats ? 'Show fewer' : `Show all ${r.by_category.length} categories`}
                 </button>
               )}
@@ -445,7 +445,7 @@ function ExpenseInsights({ f }: { f: Figures }) {
   const used = e.by_category.filter(r => r.amount > 0);
   return (
     <Section icon={Wallet} title="Expenses" subtitle={`${f.range.label} vs ${f.range.compared_with}`}
-      action={<Link href="/accounts/expenses" className={`inline-flex items-center gap-1 text-xs font-semibold text-[#1F7A4D] hover:underline ${FOCUS}`}>Open expenses <ExternalLink size={12} aria-hidden="true" /></Link>}>
+      action={<Link href="/accounts/expenses" className={`inline-flex items-center gap-1 text-xs font-semibold text-success hover:underline ${FOCUS}`}>Open expenses <ExternalLink size={12} aria-hidden="true" /></Link>}>
       <dl className="grid grid-cols-3 gap-2">
         <MiniStat label="Total expenses" value={inr(e.total)} hint={<Change compact cur={e.total} prev={e.previous_total} change={e.change_pct} invert />} />
         <MiniStat label="Expense count" value={e.entries} hint={e.expense_ratio === null ? 'no revenue' : `${pct(e.expense_ratio)} of revenue`} />
@@ -458,7 +458,7 @@ function ExpenseInsights({ f }: { f: Figures }) {
           note: r.change_pct === null ? (r.previous ? undefined : 'new') : `${r.change_pct > 0 ? '+' : ''}${r.change_pct.toFixed(0)}%`,
         }))} />
       )}
-      <div className="mt-4 grid gap-4 border-t border-[#17261F]/8 pt-3 sm:grid-cols-2">
+      <div className="mt-4 grid gap-4 border-t border-ink/8 pt-3 sm:grid-cols-2">
         <div>
           <h3 className="mb-1 text-sm font-semibold">Rising vs previous period</h3>
           {e.increasing.length === 0 ? <p className={`text-sm ${MUTED}`}>No category increased.</p> : (
@@ -493,17 +493,17 @@ function CashVerification({ f }: { f: Figures }) {
   const c = f.cash;
   return (
     <Section icon={Banknote} title="Cash verification" subtitle="Counted cash vs expected cash · separate from profit"
-      action={<Link href="/accounts/cash" className={`inline-flex items-center gap-1 text-xs font-semibold text-[#1F7A4D] hover:underline ${FOCUS}`}>Open cash verification <ExternalLink size={12} aria-hidden="true" /></Link>}>
+      action={<Link href="/accounts/cash" className={`inline-flex items-center gap-1 text-xs font-semibold text-success hover:underline ${FOCUS}`}>Open cash verification <ExternalLink size={12} aria-hidden="true" /></Link>}>
       <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         <MiniStat label="Matched days" value={c.matched} tone={c.matched ? 'good' : undefined} />
         <MiniStat label="Short days" value={c.shortage} tone={c.shortage ? 'bad' : undefined} />
         <MiniStat label="Excess days" value={c.excess} tone={c.excess ? 'warn' : undefined} />
         <MiniStat label="Unverified days" value={c.unverified_count} tone={c.unverified_count ? 'warn' : undefined} />
       </dl>
-      <dl className="mt-3 divide-y divide-[#17261F]/6 text-sm">
+      <dl className="mt-3 divide-y divide-ink/6 text-sm">
         <div className="flex justify-between gap-3 py-2">
           <dt>Total cash difference</dt>
-          <dd className={`font-semibold tabular-nums ${c.net_difference < 0 ? BAD : c.net_difference > 0 ? 'text-[#9A6700]' : ''}`}>{signed(c.net_difference)}</dd>
+          <dd className={`font-semibold tabular-nums ${c.net_difference < 0 ? BAD : c.net_difference > 0 ? 'text-warn-strong' : ''}`}>{signed(c.net_difference)}</dd>
         </div>
         <div className="flex justify-between gap-3 py-2"><dt>Days verified</dt><dd className="tabular-nums">{c.days_verified}</dd></div>
         {c.largest_shortage && (
@@ -516,10 +516,10 @@ function CashVerification({ f }: { f: Figures }) {
       </dl>
       {c.unverified_count > 0 ? (
         <div className="mt-3">
-          <h3 className="mb-1.5 text-xs font-semibold text-[#17261F]/70">Cash sales not yet verified</h3>
+          <h3 className="mb-1.5 text-xs font-semibold text-ink/70">Cash sales not yet verified</h3>
           <ul className="flex flex-wrap gap-1.5">
             {c.unverified_cash_days.slice(0, 8).map(d => (
-              <li key={d}><Link href={`/accounts/cash?date=${d}`} className={`inline-block rounded-md border border-[#F2B705]/50 bg-[#FFF8E1] px-2 py-1 text-xs font-semibold text-[#6B4E00] hover:border-[#9A6700] ${FOCUS}`}>{dateOnly(d)}</Link></li>
+              <li key={d}><Link href={`/accounts/cash?date=${d}`} className={`inline-block rounded-md border border-accent/50 bg-warn-soft px-2 py-1 text-xs font-semibold text-warn-strong hover:border-warn-strong ${FOCUS}`}>{dateOnly(d)}</Link></li>
             ))}
             {c.unverified_count > 8 && <li className={`px-1 py-1 text-xs ${MUTED}`}>+{c.unverified_count - 8} more</li>}
           </ul>
@@ -555,7 +555,7 @@ function ProductProfitability({ f }: { f: Figures }) {
         </tr></thead>
         <tbody>
           {rows.map(p => (
-            <tr key={`${p.product_id}-${p.name}`} className="border-t border-[#17261F]/6">
+            <tr key={`${p.product_id}-${p.name}`} className="border-t border-ink/6">
               <td className="py-2 pr-2">{p.name}{p.category && <>{' '}<span className={`ml-1.5 text-xs ${MUTED}`}>{p.category}</span></>}</td>
               <td className="py-2 text-right tabular-nums">{p.units_sold}</td>
               <td className="py-2 text-right tabular-nums">{inr(p.net_sales)}</td>
@@ -572,9 +572,9 @@ function ProductProfitability({ f }: { f: Figures }) {
       <div role="tablist" aria-label="Product lists" className="-mx-1 mb-3 flex gap-1 overflow-x-auto px-1 pb-1">
         {tabs.map(([key, label, n]) => (
           <button key={key} role="tab" id={`pp-${key}`} aria-selected={tab === key} aria-controls="pp-panel" onClick={() => setTab(key)}
-            className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-semibold ${FOCUS} ${tab === key ? 'bg-[#17261F] text-[#EAEFE7]' : 'text-[#17261F]/70 hover:bg-[#F6F9F4]'}`}>
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-semibold ${FOCUS} ${tab === key ? 'bg-primary text-on-primary shadow-sm' : 'text-ink/65 hover:bg-mist hover:text-ink'}`}>
             {label}
-            <span className={`rounded px-1.5 text-[11px] ${tab === key ? 'bg-white/15' : key === 'missing' && n ? 'bg-[#FFF4D6] text-[#8A5A00]' : 'bg-[#17261F]/6'}`}>{n}</span>
+            <span className={`rounded px-1.5 text-[11px] ${tab === key ? 'bg-on-ink/15' : key === 'missing' && n ? 'bg-warn-soft text-warn-strong' : 'bg-ink/6'}`}>{n}</span>
           </button>
         ))}
       </div>
@@ -591,7 +591,7 @@ function ProductProfitability({ f }: { f: Figures }) {
               </tr></thead>
               <tbody>
                 {f.profit_changes.map(p => (
-                  <tr key={`${p.product_id}-${p.name}`} className="border-t border-[#17261F]/6">
+                  <tr key={`${p.product_id}-${p.name}`} className="border-t border-ink/6">
                     <td className="py-2 pr-2">{p.name}</td>
                     <td className="py-2 text-right tabular-nums">{p.previous_units_sold} → {p.units_sold}</td>
                     <td className="py-2 text-right tabular-nums">{signed(p.previous_gross_profit)} → <span className={p.gross_profit < 0 ? BAD : ''}>{signed(p.gross_profit)}</span></td>
@@ -604,12 +604,12 @@ function ProductProfitability({ f }: { f: Figures }) {
         ))}
         {tab === 'missing' && (r.products_without_cost.length === 0 ? <Empty>Every product sold in this period has a purchase cost.</Empty> : (
           <div>
-            <p className="mb-2 text-sm text-[#17261F]/75">Profit can&rsquo;t be determined for these products: no purchase cost is recorded. They are left out of cost of goods sold (never counted as zero cost).</p>
+            <p className="mb-2 text-sm text-ink/75">Profit can&rsquo;t be determined for these products: no purchase cost is recorded. They are left out of cost of goods sold (never counted as zero cost).</p>
             <ul className="flex flex-wrap gap-1.5">
-              {r.products_without_cost.map(n => <li key={n} className="rounded-md bg-[#FFF8E1] px-2 py-1 text-xs font-semibold text-[#6B4E00]">{n}</li>)}
+              {r.products_without_cost.map(n => <li key={n} className="rounded-md bg-warn-soft px-2 py-1 text-xs font-semibold text-warn-strong">{n}</li>)}
             </ul>
             {user?.pages.includes('products') && (
-              <Link href="/products" className={`mt-3 inline-flex items-center gap-1 text-sm font-semibold text-[#1F7A4D] hover:underline ${FOCUS}`}>Set purchase costs in Inventory <ExternalLink size={13} aria-hidden="true" /></Link>
+              <Link href="/products" className={`mt-3 inline-flex items-center gap-1 text-sm font-semibold text-success hover:underline ${FOCUS}`}>Set purchase costs in Inventory <ExternalLink size={13} aria-hidden="true" /></Link>
             )}
           </div>
         ))}
@@ -634,9 +634,9 @@ function AlertsAndInsights({ f, range, analysis, configured, model, onWritten }:
       <div className="grid gap-5 lg:grid-cols-5">
         <div className="lg:col-span-3">
           {alerts.length === 0 ? (
-            <p className="rounded-lg bg-[#E3F2E8]/60 px-3 py-3 text-sm text-[#1F5A34]">Nothing needs attention: no drop in sales or margin, no unusual expenses, refund spikes, missing costs or unverified cash.</p>
+            <p className="rounded-lg bg-success-soft/60 px-3 py-3 text-sm text-success-strong">Nothing needs attention: no drop in sales or margin, no unusual expenses, refund spikes, missing costs or unverified cash.</p>
           ) : (
-            <ul className="divide-y divide-[#17261F]/8">
+            <ul className="divide-y divide-ink/8">
               {shown.map(a => {
                 const s = SEVERITY_STYLE[a.severity];
                 return (
@@ -648,14 +648,14 @@ function AlertsAndInsights({ f, range, analysis, configured, model, onWritten }:
                       <p className="text-sm font-semibold">{a.title}</p>
                       {a.detail && <p className={`break-words text-xs ${MUTED}`}>{a.detail}</p>}
                     </div>
-                    {a.href && <Link href={a.href} className={`shrink-0 text-xs font-semibold text-[#1F7A4D] hover:underline ${FOCUS}`}>{a.action}</Link>}
+                    {a.href && <Link href={a.href} className={`shrink-0 text-xs font-semibold text-success hover:underline ${FOCUS}`}>{a.action}</Link>}
                   </li>
                 );
               })}
             </ul>
           )}
           {alerts.length > 6 && (
-            <button onClick={() => setAll(v => !v)} className={`mt-2 text-xs font-semibold text-[#1F7A4D] hover:underline ${FOCUS}`}>
+            <button onClick={() => setAll(v => !v)} className={`mt-2 text-xs font-semibold text-success hover:underline ${FOCUS}`}>
               {all ? 'Show fewer' : `Show all ${alerts.length} alerts`}
             </button>
           )}
@@ -688,56 +688,56 @@ function AnalysisCard({ range, analysis, configured, model, onWritten }: {
   const c = analysis?.content;
   const list = (title: string, items: string[]) => items.length > 0 && (
     <div>
-      <h4 className="mb-0.5 text-xs font-semibold uppercase tracking-wide text-[#17261F]/60">{title}</h4>
-      <ul className="list-disc space-y-0.5 pl-4 text-sm text-[#17261F]/85">{items.map((t, i) => <li key={i}>{t}</li>)}</ul>
+      <h4 className="mb-0.5 text-xs font-semibold uppercase tracking-wide text-ink/60">{title}</h4>
+      <ul className="list-disc space-y-0.5 pl-4 text-sm text-ink/85">{items.map((t, i) => <li key={i}>{t}</li>)}</ul>
     </div>
   );
   return (
-    <div className="rounded-xl border border-[#17261F]/10 bg-[#FBFCFA] p-4 lg:col-span-2 lg:self-start">
+    <div className="rounded-xl border border-ink/10 bg-mist p-4 lg:col-span-2 lg:self-start">
       <div className="flex items-center justify-between gap-2">
         <h3 className="flex items-center gap-2 text-sm font-semibold">
-          <Sparkles size={15} className="text-[#B8860B]" aria-hidden="true" /> AI analysis
-          <span className="rounded bg-[#F2B705]/20 px-1.5 py-px text-[10px] font-bold uppercase tracking-wide text-[#6B4E00]">AI</span>
+          <Sparkles size={15} className="text-accent" aria-hidden="true" /> AI analysis
+          <span className="rounded bg-accent/20 px-1.5 py-px text-[10px] font-bold uppercase tracking-wide text-warn-strong">AI</span>
         </h3>
         {configured && (
           <button onClick={generate} disabled={busy}
-            className={`inline-flex items-center gap-1.5 rounded-md bg-[#17261F] px-2.5 py-1.5 text-xs font-semibold text-[#EAEFE7] hover:bg-[#25392F] disabled:opacity-60 ${FOCUS}`}>
+            className={`inline-flex items-center gap-1.5 rounded-md bg-primary px-2.5 py-1.5 text-xs font-semibold text-on-primary hover:bg-primary-hover disabled:opacity-60 ${FOCUS}`}>
             {busy ? <Loader2 size={13} className="animate-spin" aria-hidden="true" /> : <Sparkles size={13} aria-hidden="true" />}
             {busy ? 'Analysing…' : analysis ? (analysis.up_to_date ? 'Write again' : 'Update') : 'Analyse period'}
           </button>
         )}
       </div>
       {!configured ? (
-        <p role="status" className="mt-2 text-sm text-[#17261F]/75">
+        <p role="status" className="mt-2 text-sm text-ink/75">
           AI analysis is unavailable right now. The alerts on the left are calculated by GROZIA from your records, not written by AI.
         </p>
       ) : (
         <div className="mt-2 space-y-2">
           {error && <ErrorBox message={error} onRetry={generate} />}
-          {!c ? (!busy && <p className="text-sm text-[#17261F]/70">No analysis for this period yet. AI reads these figures and suggests actions; it never changes your records.</p>) : (
+          {!c ? (!busy && <p className="text-sm text-ink/70">No analysis for this period yet. AI reads these figures and suggests actions; it never changes your records.</p>) : (
             <>
-              {!analysis.up_to_date && <p className="rounded-md bg-[#FFF8E1] px-2.5 py-1.5 text-xs">Figures changed after this analysis was written. Update it to include the latest records.</p>}
+              {!analysis.up_to_date && <p className="rounded-md bg-warn-soft px-2.5 py-1.5 text-xs">Figures changed after this analysis was written. Update it to include the latest records.</p>}
               <p className="text-sm font-semibold">{c.headline}</p>
-              <button onClick={() => setOpen(v => !v)} aria-expanded={open} className={`inline-flex items-center gap-1 text-xs font-semibold text-[#1F7A4D] hover:underline ${FOCUS}`}>
+              <button onClick={() => setOpen(v => !v)} aria-expanded={open} className={`inline-flex items-center gap-1 text-xs font-semibold text-success hover:underline ${FOCUS}`}>
                 {open ? 'Hide details' : `Show details${c.recommendations.length ? ` · ${plural(c.recommendations.length, 'recommendation')}` : ''}`}
                 <ChevronDown size={13} className={`transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
               </button>
               {open && (
-                <div className="space-y-3 border-t border-[#17261F]/8 pt-2">
+                <div className="space-y-3 border-t border-ink/8 pt-2">
                   {list('Revenue', c.revenue_insights)}
                   {list('Profit', c.profit_insights)}
                   {list('Expenses', c.expense_insights)}
                   {c.recommendations.length > 0 && (
                     <div>
-                      <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-[#17261F]/60">Recommendations</h4>
+                      <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-ink/60">Recommendations</h4>
                       <ul className="space-y-2">
                         {c.recommendations.map((r, i) => (
-                          <li key={i} className="rounded-lg border border-[#17261F]/8 bg-white p-2.5">
+                          <li key={i} className="rounded-lg border border-ink/8 bg-surface p-2.5">
                             <div className="flex items-start justify-between gap-2">
                               <p className="text-sm font-semibold">{r.title}</p>
                               <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold capitalize ${PRIORITY[r.priority]}`}>{r.priority}</span>
                             </div>
-                            <p className="mt-0.5 text-xs text-[#17261F]/80">{r.explanation}</p>
+                            <p className="mt-0.5 text-xs text-ink/80">{r.explanation}</p>
                             {(r.supporting ?? []).length > 0 && (
                               <p className={`mt-1 text-[11px] ${MUTED}`}>Based on: {(r.supporting ?? []).map(sg => sg.title).join('; ')}</p>
                             )}
@@ -769,20 +769,20 @@ function Trends({ f }: { f: Figures }) {
   return (
     <section aria-labelledby="trends-h" className={CARD}>
       <button onClick={() => setOpen(v => !v)} aria-expanded={open} aria-controls="trends-body"
-        className={`flex w-full flex-wrap items-center justify-between gap-2 rounded-xl px-4 py-3 text-left hover:bg-[#F6F9F4]/60 sm:px-5 ${FOCUS}`}>
+        className={`flex w-full flex-wrap items-center justify-between gap-2 rounded-xl px-4 py-3 text-left hover:bg-mist/60 sm:px-5 ${FOCUS}`}>
         <span className="flex min-w-0 items-center gap-2.5">
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#E3F2E8] text-[#1F7A4D]"><LineChart size={16} aria-hidden="true" /></span>
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-success-soft text-success"><LineChart size={16} aria-hidden="true" /></span>
           <span className="min-w-0">
             <span id="trends-h" className="font-display block text-base font-semibold leading-tight">Revenue, profit & expense trends</span>
             <span className={`block truncate text-xs ${MUTED}`}>Last six months up to {dateOnly(f.range.date_to)}{last ? ` · ${last.month}: net profit ${signed(last.net_profit)}` : ''}</span>
           </span>
         </span>
-        <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#1F7A4D]">
+        <span className="inline-flex items-center gap-1 text-xs font-semibold text-success">
           {open ? 'Hide' : 'Show'} <ChevronDown size={14} className={`transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
         </span>
       </button>
       {open && (
-        <div id="trends-body" className="border-t border-[#17261F]/8 p-4 sm:p-5">
+        <div id="trends-body" className="border-t border-ink/8 p-4 sm:p-5">
           <div className="grid gap-5 lg:grid-cols-3">
             <div className="lg:col-span-2">
               <BarChart ariaLabel="Net revenue, gross profit and operating expenses per month" height={220}
@@ -800,12 +800,12 @@ function Trends({ f }: { f: Figures }) {
           <div className="mt-4 overflow-x-auto">
             <table className="w-full min-w-[560px] text-sm">
               <caption className="sr-only">Monthly financial summary</caption>
-              <thead><tr className={`border-b border-[#17261F]/10 text-xs ${MUTED}`}>
+              <thead><tr className={`border-b border-ink/10 text-xs ${MUTED}`}>
                 {['Month', 'Net revenue', 'Gross profit', 'Expenses', 'Net profit', 'Margin'].map(h => <th key={h} scope="col" className={`py-2 font-medium ${h === 'Month' ? 'text-left' : 'text-right'}`}>{h}</th>)}
               </tr></thead>
               <tbody>
                 {f.trend.map(m => (
-                  <tr key={m.key} className="border-b border-[#17261F]/6 last:border-b-0">
+                  <tr key={m.key} className="border-b border-ink/6 last:border-b-0">
                     <td className="py-2">{m.month}</td>
                     <td className="py-2 text-right tabular-nums">{inr(m.net_revenue)}</td>
                     <td className="py-2 text-right tabular-nums">{signed(m.gross_profit)}</td>
@@ -843,11 +843,11 @@ function AIPanel({ open, onClose, configured }: { open: boolean; onClose: () => 
   }, [open, onClose]);
   return (
     <div className={open ? 'fixed inset-0 z-50' : 'hidden'} aria-hidden={!open}>
-      <button aria-label="Close the assistant" tabIndex={-1} onClick={onClose} className="absolute inset-0 bg-[#17261F]/30" />
+      <button aria-label="Close the assistant" tabIndex={-1} onClick={onClose} className="absolute inset-0 bg-ink/30" />
       <div ref={panelRef} role="dialog" aria-modal="true" aria-label="AI financial assistant"
-        className="absolute inset-y-0 right-0 flex w-full max-w-md flex-col bg-white shadow-2xl">
+        className="absolute inset-y-0 right-0 flex w-full max-w-md flex-col bg-surface shadow-2xl">
         <button onClick={onClose} aria-label="Close" title="Close"
-          className={`absolute right-3 top-2.5 z-10 rounded-md p-1.5 text-[#17261F]/60 hover:bg-[#F6F9F4] hover:text-[#17261F] ${FOCUS}`}>
+          className={`absolute right-3 top-2.5 z-10 rounded-md p-1.5 text-ink/60 hover:bg-mist hover:text-ink ${FOCUS}`}>
           <X size={18} aria-hidden="true" />
         </button>
         <AskAI fill configured={configured} profit base="/api/ai/finance" title="AI financial assistant"

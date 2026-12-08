@@ -6,7 +6,10 @@ import { Bell, CheckCheck, Loader2 } from 'lucide-react';
 import { dateTime, fetchShared } from '@/lib/billing';
 import { hardRedirect } from '@/lib/navigation';
 
-type Note = { id: number; kind: string; title: string; body: string | null; link: string | null; priority: string; created_at: string; read: boolean };
+type Note = {
+  id: number; kind: string; title: string; body: string | null; link: string | null; priority: string; created_at: string; read: boolean;
+  module?: string; reference?: string | null; status_label?: string | null;
+};
 // GROZIA has no push channel, so a light background check is needed to learn about notifications from other users.
 const CHECK_EVERY_MS = 120_000;  // while someone is using the page (visible tab, recent input)
 const IDLE_AFTER_MS = 5 * 60_000; // no mouse/keyboard/touch/scroll for this long: stop checking until they are back
@@ -199,43 +202,47 @@ export function NotificationBell() {
         onClick={toggle}
         aria-label={count ? `Notifications, ${count} unread` : 'Notifications'}
         aria-expanded={open}
-        className="relative rounded p-1 text-[#17261F]/55 hover:text-[#17261F] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#17261F]"
+        className="relative rounded p-1 text-ink/55 hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
       >
         <Bell size={20} />
         {count > 0 && (
-          <span className={`absolute -right-1.5 -top-1.5 min-w-[18px] rounded-full px-1 text-center text-[11px] font-bold leading-[18px] text-white ${urgent ? 'bg-[#C8321E]' : 'bg-[#17261F]'}`}>
+          <span className={`absolute -right-1.5 -top-1.5 min-w-[18px] rounded-full px-1 text-center text-[11px] font-bold leading-[18px] ${urgent ? 'bg-danger-fill text-white' : 'bg-primary text-on-primary'}`}>
             {count > 99 ? '99+' : count}
           </span>
         )}
       </button>
       {open && (
-        <div className="absolute right-0 z-50 mt-2 w-[min(92vw,360px)] overflow-hidden rounded-xl border border-[#17261F]/15 bg-white text-[#17261F] shadow-xl" role="dialog" aria-label="Notifications">
-          <div className="flex items-center justify-between border-b border-[#17261F]/10 px-4 py-3">
+        <div className="absolute right-0 z-50 mt-2 w-[min(92vw,360px)] overflow-hidden rounded-xl border border-ink/15 bg-surface text-ink shadow-xl" role="dialog" aria-label="Notifications">
+          <div className="flex items-center justify-between border-b border-ink/10 px-4 py-3">
             <p className="font-semibold">Notifications</p>
             {count > 0 && (
-              <button onClick={readAll} className="flex items-center gap-1 text-xs font-semibold text-[#17261F]/70 hover:text-[#17261F]">
+              <button onClick={readAll} className="flex items-center gap-1 text-xs font-semibold text-ink/70 hover:text-ink">
                 <CheckCheck size={14} /> Mark all read
               </button>
             )}
           </div>
           <ul className="max-h-[60vh] overflow-y-auto">
             {notes === null ? (
-              <li className="px-4 py-6 text-center text-sm text-[#17261F]/55">Loading…</li>
+              <li className="px-4 py-6 text-center text-sm text-ink/55">Loading…</li>
             ) : notes.length === 0 ? (
-              <li className="px-4 py-6 text-center text-sm text-[#17261F]/55">You&rsquo;re all caught up.</li>
+              <li className="px-4 py-6 text-center text-sm text-ink/55">You&rsquo;re all caught up.</li>
             ) : (
               notes.map(n => (
-                <li key={n.id} className="border-b border-[#17261F]/8 last:border-b-0">
+                <li key={n.id} className="border-b border-ink/8 last:border-b-0">
                   <button onClick={() => openNote(n)} disabled={openingId !== null && openingId !== n.id} aria-busy={openingId === n.id}
-                    className={`flex w-full gap-3 px-4 py-3 text-left hover:bg-[#F6F9F4] disabled:opacity-60 ${n.read ? '' : 'bg-[#F2B705]/8'}`}>
-                    <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${n.read ? 'bg-transparent' : n.priority === 'high' || n.priority === 'urgent' ? 'bg-[#C8321E]' : 'bg-[#17261F]'}`} aria-hidden="true" />
+                    className={`flex w-full gap-3 px-4 py-3 text-left hover:bg-mist disabled:opacity-60 ${n.read ? '' : 'bg-accent/8'}`}>
+                    <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${n.read ? 'bg-transparent' : n.priority === 'high' || n.priority === 'urgent' ? 'bg-danger' : 'bg-inverse'}`} aria-hidden="true" />
                     <span className="min-w-0">
                       <span className={`block text-sm ${n.read ? '' : 'font-semibold'}`}>{n.title}</span>
-                      {n.body && <span className="mt-0.5 block line-clamp-2 text-xs text-[#17261F]/65">{n.body}</span>}
-                      <span className="mt-0.5 block text-[11px] text-[#17261F]/50">{dateTime(n.created_at)}{!n.read && <span className="sr-only"> (unread)</span>}</span>
-                      {!n.link && <span className="mt-0.5 block text-[11px] italic text-[#17261F]/45">Nothing to open for your role</span>}
+                      {n.body && <span className="mt-0.5 block line-clamp-2 text-xs text-ink/65">{n.body}</span>}
+                      <span className="mt-0.5 block text-[11px] text-ink/50">
+                        {n.module && <>{n.module} · </>}{n.reference && <>{n.reference} · </>}{dateTime(n.created_at)}
+                        {n.status_label && <> · <span className="font-semibold text-ink/70">Now: {n.status_label}</span></>}
+                        {!n.read && <span className="sr-only"> (unread)</span>}
+                      </span>
+                      {!n.link && <span className="mt-0.5 block text-[11px] italic text-ink/45">Nothing to open for your role</span>}
                       {openingId === n.id && (
-                        <span role="status" className="mt-1 flex items-center gap-1.5 text-[11px] font-semibold text-[#1F7A4D]">
+                        <span role="status" className="mt-1 flex items-center gap-1.5 text-[11px] font-semibold text-success">
                           <Loader2 size={12} className="animate-spin" aria-hidden="true" /> Opening…
                         </span>
                       )}
@@ -246,7 +253,7 @@ export function NotificationBell() {
             )}
           </ul>
           <button onClick={() => { setOpen(false); router.push('/notifications'); }}
-            className="block w-full border-t border-[#17261F]/10 px-4 py-2.5 text-center text-sm font-semibold hover:bg-[#F6F9F4] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#17261F]">
+            className="block w-full border-t border-ink/10 px-4 py-2.5 text-center text-sm font-semibold hover:bg-mist focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ink">
             View all notifications
           </button>
         </div>

@@ -13,10 +13,13 @@ import { FOCUS, INPUT, Modal, PRIMARY_BTN, SECONDARY_BTN } from '@/components/bi
 import { CARD, ErrorBox, Skeleton } from '@/components/accounts-ui';
 import { Notice, useNotice } from '@/components/notice';
 import { ProductThumb } from '@/components/product-image';
+import { InventoryTabs } from '@/components/inventory-ui';
+import { useCurrentUser } from '@/lib/user-context';
 
 type Action = 'approve' | 'reject' | 'dispatch' | 'receive' | 'cancel' | null;
 
 export default function TransferPage() {
+  const me = useCurrentUser();
   const { id } = useParams<{ id: string }>();
   const created = useSearchParams().get('created') === '1';
   const [t, setT] = useState<Transfer | null>(null);
@@ -28,7 +31,7 @@ export default function TransferPage() {
   }, [id]);
   useEffect(() => { load(); }, [load]);
 
-  if (error) return <div className="p-6"><ErrorBox message={error} /></div>;
+  if (error) return <div className="p-6"><ErrorBox message={`This transfer could not be loaded: ${error}`} onRetry={() => { setError(''); load(); }} /></div>;
   if (!t) return <div className="p-6"><Skeleton rows={5} h="h-14" /></div>;
   const unit = (n: number | null, u: string) => (n === null ? '—' : qty(n, u));
   const done = (message: string, next: Transfer) => { setAction(null); setT({ ...next, can: undefined }); show('success', message); load(); };
@@ -40,12 +43,13 @@ export default function TransferPage() {
   ];
 
   return (
-    <div className="min-h-full bg-[#EAEFE7] px-4 pb-10 pt-6 text-[#17261F] sm:px-6 lg:px-8">
+    <div className="min-h-full bg-canvas px-4 pb-12 pt-6 text-ink sm:px-6 lg:px-8 lg:pt-8">
       <div className="mx-auto max-w-5xl space-y-5">
-        <Link href="/transfers" className={`inline-flex items-center gap-1.5 text-sm font-semibold text-[#17261F]/70 hover:text-[#17261F] ${FOCUS}`}><ArrowLeft size={16} /> Stock Transfers</Link>
+        <InventoryTabs showAssistant={me?.role !== 'Cashier'} role={me?.role} />
+        <Link href="/products/transfers" className={`inline-flex items-center gap-1.5 text-sm font-semibold text-ink/70 hover:text-ink ${FOCUS}`}><ArrowLeft size={16} /> Transfer History</Link>
         <Notice notice={notice} />
         {created && !notice && t.status === 'pending_approval' && (
-          <p role="status" className="flex items-center gap-2 rounded-lg bg-[#E3F2E8] px-4 py-3 text-sm font-semibold text-[#1F5A34]">
+          <p role="status" className="flex items-center gap-2 rounded-lg bg-success-soft px-4 py-3 text-sm font-semibold text-success-strong">
             <CheckCircle2 size={18} /> Transfer {t.ref} saved and sent to the Owner for approval.
           </p>
         )}
@@ -53,34 +57,34 @@ export default function TransferPage() {
         <section className={`${CARD} p-5`}>
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <p className="text-xs font-semibold uppercase tracking-wide text-[#17261F]/55">{t.ref}</p>
+              <p className="text-xs font-semibold uppercase tracking-wide text-ink/55">{t.ref}</p>
               <h1 className="font-display flex items-center gap-2 text-2xl font-extrabold">{t.from.name} <ArrowRight size={20} aria-label="to" /> {t.to.name}</h1>
-              <p className="mt-1 text-sm text-[#17261F]/70">Reason: {t.reason}{t.notes ? ` · ${t.notes}` : ''}</p>
+              <p className="mt-1 text-sm text-ink/70">Reason: {t.reason}{t.notes ? ` · ${t.notes}` : ''}</p>
             </div>
             <span className={`rounded-full px-3 py-1.5 text-sm font-semibold ${STATUS_STYLE[t.status]}`}>{t.status_label}</span>
           </div>
           {t.can && (t.can.approve || t.can.dispatch || t.can.receive || t.can.cancel) && (
-            <div className="mt-4 flex flex-wrap gap-2 border-t border-[#17261F]/10 pt-4">
+            <div className="mt-4 flex flex-wrap gap-2 border-t border-ink/10 pt-4">
               {t.can.approve && <button onClick={() => setAction('approve')} className={PRIMARY_BTN}><Check size={17} /> Approve</button>}
-              {t.can.approve && <button onClick={() => setAction('reject')} className={`${SECONDARY_BTN} text-[#B42318]`}><X size={17} /> Reject</button>}
+              {t.can.approve && <button onClick={() => setAction('reject')} className={`${SECONDARY_BTN} text-danger-strong`}><X size={17} /> Reject</button>}
               {t.can.dispatch && <button onClick={() => setAction('dispatch')} className={PRIMARY_BTN}><Truck size={17} /> Dispatch</button>}
               {t.can.receive && <button onClick={() => setAction('receive')} className={PRIMARY_BTN}><PackageCheck size={17} /> Receive at the {t.to.name}</button>}
-              {t.can.cancel && <button onClick={() => setAction('cancel')} className={`${SECONDARY_BTN} text-[#B42318]`}><Ban size={17} /> Cancel transfer</button>}
+              {t.can.cancel && <button onClick={() => setAction('cancel')} className={`${SECONDARY_BTN} text-danger-strong`}><Ban size={17} /> Cancel transfer</button>}
             </div>
           )}
-          {t.status === 'pending_approval' && !t.can?.approve && <p className="mt-3 text-sm text-[#6B4E00]">Waiting for the Owner&rsquo;s approval. Nothing has moved yet.</p>}
-          {t.status === 'in_transit' && <p className="mt-3 text-sm text-[#4A2C82]">The units have left the {t.from.name}. They are added to the {t.to.name} when they are received.</p>}
+          {t.status === 'pending_approval' && !t.can?.approve && <p className="mt-3 text-sm text-warn-strong">Waiting for the Owner&rsquo;s approval. Nothing has moved yet.</p>}
+          {t.status === 'in_transit' && <p className="mt-3 text-sm text-info-strong">The units have left the {t.from.name}. They are added to the {t.to.name} when they are received.</p>}
         </section>
 
         <section className={`${CARD} overflow-x-auto`} aria-labelledby="lines-h">
-          <h2 id="lines-h" className="font-display border-b border-[#17261F]/10 px-5 py-3.5 text-lg font-semibold">Products</h2>
+          <h2 id="lines-h" className="font-display border-b border-ink/10 px-5 py-3.5 text-lg font-semibold">Products</h2>
           <table className="w-full min-w-[760px] text-sm">
-            <thead className="bg-[#F6F9F4] text-left text-xs uppercase tracking-wide text-[#17261F]/60">
+            <thead className="bg-mist text-left text-xs uppercase tracking-wide text-ink/60">
               <tr><th className="px-5 py-2">Product</th><th className="px-3 py-2 text-right">Requested</th><th className="px-3 py-2 text-right">Approved</th>
                 <th className="px-3 py-2 text-right">Dispatched</th><th className="px-3 py-2 text-right">Received</th><th className="px-3 py-2 text-right">Damaged</th>
                 <th className="px-3 py-2 text-right">Missing</th></tr>
             </thead>
-            <tbody className="divide-y divide-[#17261F]/8">
+            <tbody className="divide-y divide-ink/8">
               {t.items.map(i => (
                 <tr key={i.id} className="align-top">
                   <td className="px-5 py-3">
@@ -89,19 +93,30 @@ export default function TransferPage() {
                       <div>
                         <Link href={`/products/${i.product_id}`} className="font-semibold hover:underline">{i.name}</Link>
                         {i.available_at_source !== undefined && t.status !== 'received' && t.status !== 'partially_received' && (
-                          <p className="text-xs text-[#17261F]/60">Now in the {t.from.name}: {unit(i.available_at_source ?? null, i.unit)}</p>
+                          <p className="text-xs text-ink/60">Now in the {t.from.name}: {unit(i.available_at_source ?? null, i.unit)}</p>
                         )}
                         {i.batches && i.batches.length > 0 && (
-                          <p className="text-xs text-[#17261F]/60">
+                          <p className="text-xs text-ink/60">
                             {i.batches.map(b => `${b.batch_number ?? 'no batch'}${b.expires_on ? ` (exp ${shortDate(b.expires_on)})` : ''} × ${b.quantity}`).join(' · ')}
                           </p>
                         )}
-                        {i.note && <p className="text-xs text-[#17261F]/60">Note: {i.note}</p>}
+                        {i.requested_batch && <p className="text-xs text-ink/60">Requested batch: <b>{i.requested_batch.batch_number}</b>{i.requested_batch.expires_on ? ` (exp ${shortDate(i.requested_batch.expires_on)})` : ''}</p>}
+                        {i.stock_moves && i.stock_moves.length > 0 && (
+                          <ul className="mt-1 space-y-0.5 text-xs">
+                            {i.stock_moves.map((m, k) => (
+                              <li key={k} className="tabular-nums text-ink/70">
+                                {m.location}: {qty(m.before, i.unit)} → <b>{qty(m.after, i.unit)}</b>
+                                <span className={m.change < 0 ? 'text-danger-strong' : 'text-success-strong'}> ({m.change > 0 ? '+' : '−'}{Math.abs(m.change)})</span>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                        {i.note && <p className="text-xs text-ink/60">Note: {i.note}</p>}
                       </div>
                     </div>
                   </td>
                   {(['requested', 'approved', 'dispatched', 'received', 'damaged', 'missing'] as const).map(k => (
-                    <td key={k} className={`px-3 py-3 text-right tabular-nums ${(k === 'damaged' || k === 'missing') && (i[k] ?? 0) > 0 ? 'font-semibold text-[#B42318]' : ''}`}>{unit(i[k], i.unit)}</td>
+                    <td key={k} className={`px-3 py-3 text-right tabular-nums ${(k === 'damaged' || k === 'missing') && (i[k] ?? 0) > 0 ? 'font-semibold text-danger-strong' : ''}`}>{unit(i[k], i.unit)}</td>
                   ))}
                 </tr>
               ))}
@@ -114,23 +129,23 @@ export default function TransferPage() {
           <ol className="space-y-3">
             {steps.map(([label, by, at, note]) => (
               <li key={label} className="flex gap-3">
-                <span className={`mt-1 h-3 w-3 shrink-0 rounded-full ${at ? 'bg-[#1F7A4D]' : 'border-2 border-[#17261F]/25'}`} aria-hidden />
+                <span className={`mt-1 h-3 w-3 shrink-0 rounded-full ${at ? 'bg-success' : 'border-2 border-ink/25'}`} aria-hidden />
                 <div className="text-sm">
-                  <p className={at ? 'font-semibold' : 'text-[#17261F]/50'}>{label}</p>
-                  {at && <p className="text-xs text-[#17261F]/60">{dateTime(at)}{by ? ` · ${by}` : ''}{note ? ` · ${note}` : ''}</p>}
+                  <p className={at ? 'font-semibold' : 'text-ink/50'}>{label}</p>
+                  {at && <p className="text-xs text-ink/60">{dateTime(at)}{by ? ` · ${by}` : ''}{note ? ` · ${note}` : ''}</p>}
                 </div>
               </li>
             ))}
             {t.status === 'cancelled' && (
-              <li className="flex gap-3"><span className="mt-1 h-3 w-3 shrink-0 rounded-full bg-[#B42318]" aria-hidden />
-                <div className="text-sm"><p className="font-semibold text-[#B42318]">Cancelled</p>
-                  <p className="text-xs text-[#17261F]/60">{t.cancelled_at ? dateTime(t.cancelled_at) : ''} · {t.cancelled_by} · {t.cancel_reason}</p></div></li>
+              <li className="flex gap-3"><span className="mt-1 h-3 w-3 shrink-0 rounded-full bg-danger-hover" aria-hidden />
+                <div className="text-sm"><p className="font-semibold text-danger-strong">Cancelled</p>
+                  <p className="text-xs text-ink/60">{t.cancelled_at ? dateTime(t.cancelled_at) : ''} · {t.cancelled_by} · {t.cancel_reason}</p></div></li>
             )}
           </ol>
           {t.history && t.history.length > 0 && (
             <details className="mt-4 text-sm">
-              <summary className={`cursor-pointer font-semibold text-[#17261F]/70 ${FOCUS}`}>Audit history ({t.history.length})</summary>
-              <ul className="mt-2 space-y-1 text-xs text-[#17261F]/70">
+              <summary className={`cursor-pointer font-semibold text-ink/70 ${FOCUS}`}>Audit history ({t.history.length})</summary>
+              <ul className="mt-2 space-y-1 text-xs text-ink/70">
                 {t.history.map((h, k) => <li key={k}>{h.at ? dateTime(h.at) : ''} · {ACTION_LABEL[h.action] ?? h.action} · {h.by}{h.reason ? ` · ${h.reason}` : ''}</li>)}
               </ul>
             </details>
@@ -194,22 +209,22 @@ function ActionModal({ t, action, onClose, onDone }: { t: Transfer; action: Excl
   return (
     <Modal title={title} size={action === 'receive' ? 'xl' : 'lg'} onClose={() => !busy && onClose()} footer={<>
       <button onClick={onClose} disabled={busy} className={`flex-1 ${SECONDARY_BTN}`}>Back</button>
-      <button onClick={submit} disabled={busy} className={`flex-1 ${action === 'reject' || action === 'cancel' ? 'rounded-md bg-[#C8321E] px-4 py-2.5 font-semibold text-white hover:bg-[#A72816] disabled:opacity-50' : PRIMARY_BTN}`}>
+      <button onClick={submit} disabled={busy} className={`flex-1 ${action === 'reject' || action === 'cancel' ? 'rounded-md bg-danger-fill px-4 py-2.5 font-semibold text-white hover:bg-danger-hover disabled:opacity-50' : PRIMARY_BTN}`}>
         {busy ? 'Saving…' : confirmLabel}</button></>}>
       <div className="space-y-4 px-6 py-5">
         {(action === 'approve' || action === 'dispatch' || action === 'receive') && (
           <table className="w-full text-sm">
-            <thead className="text-left text-xs uppercase tracking-wide text-[#17261F]/60">
+            <thead className="text-left text-xs uppercase tracking-wide text-ink/60">
               <tr><th className="py-1.5">Product</th>
                 <th className="py-1.5 text-right">{action === 'approve' ? 'Requested' : action === 'dispatch' ? 'Approved' : 'Dispatched'}</th>
                 <th className="py-1.5 text-right">{action === 'approve' ? 'Approve' : action === 'dispatch' ? 'Sending now' : 'Received'}</th>
                 {action === 'receive' && <><th className="py-1.5 text-right">Damaged</th><th className="py-1.5 text-right">Missing</th></>}</tr>
             </thead>
-            <tbody className="divide-y divide-[#17261F]/8">
+            <tbody className="divide-y divide-ink/8">
               {lines.map(i => (
                 <tr key={i.id}>
                   <td className="py-2 pr-2"><p className="font-semibold">{i.name}</p>
-                    {action === 'dispatch' && i.available_at_source != null && <p className="text-xs text-[#17261F]/60">In the {t.from.name}: {qty(i.available_at_source, i.unit)}</p>}</td>
+                    {action === 'dispatch' && i.available_at_source != null && <p className="text-xs text-ink/60">In the {t.from.name}: {qty(i.available_at_source, i.unit)}</p>}</td>
                   <td className="py-2 text-right tabular-nums">{qty(base(i), i.unit)}</td>
                   {(['a', ...(action === 'receive' ? ['damaged', 'missing'] as const : [])] as const).map(k => (
                     <td key={k} className="py-2 pl-2 text-right">
@@ -223,17 +238,17 @@ function ActionModal({ t, action, onClose, onDone }: { t: Transfer; action: Excl
             </tbody>
           </table>
         )}
-        {action === 'dispatch' && <p className="text-xs text-[#17261F]/65">The units leave the {t.from.name} now (earliest expiry first; expired batches are never sent). This cannot be undone.</p>}
-        {action === 'receive' && <p className="text-xs text-[#17261F]/65">Only the received units are added to the {t.to.name}. Damaged and missing units are recorded and reported to the Owner.</p>}
-        {action === 'approve' && <p className="text-xs text-[#17261F]/65">You can approve fewer units than requested (or 0 for a product). Nothing moves until it is dispatched.</p>}
+        {action === 'dispatch' && <p className="text-xs text-ink/65">The units leave the {t.from.name} now (the requested batch, otherwise earliest expiry first; expired batches are never sent). This cannot be undone.</p>}
+        {action === 'receive' && <p className="text-xs text-ink/65">Only the received units are added to the {t.to.name}. Damaged and missing units are recorded and reported to the Owner.</p>}
+        {action === 'approve' && <p className="text-xs text-ink/65">You can approve fewer units than requested (or 0 for a product). Nothing moves until it is dispatched.</p>}
         <div>
           <label htmlFor="a-note" className="mb-1 block text-sm font-semibold">
-            {action === 'reject' || action === 'cancel' ? 'Reason' : <>Note <span className="font-normal text-[#17261F]/55">(optional)</span></>}
+            {action === 'reject' || action === 'cancel' ? 'Reason' : <>Note <span className="font-normal text-ink/55">(optional)</span></>}
           </label>
           <textarea id="a-note" rows={2} maxLength={500} value={note} onChange={e => setNote(e.target.value)} className={INPUT}
             placeholder={action === 'receive' ? 'For example: 2 bags torn in the van' : action === 'reject' ? 'Why it is not approved' : ''} />
         </div>
-        {error && <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>}
+        {error && <p role="alert" className="rounded-xl border border-danger/20 bg-danger-soft px-3.5 py-2.5 text-sm text-danger-ink">{error}</p>}
       </div>
     </Modal>
   );

@@ -60,13 +60,13 @@ export function ProductThumb({ src, name, size = 40, className = '', onStatus, e
   const show = src && broken !== src;
   return (
     <span style={{ width: size, height: size }}
-      className={`relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-lg bg-[#EAEFE7] ring-1 ring-[#17261F]/8 ${className}`}>
+      className={`relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-lg bg-canvas ring-1 ring-ink/8 ${className}`}>
       {show ? (
         // eslint-disable-next-line @next/next/no-img-element -- third-party address chosen by the shop; shown as-is
         <img src={src} alt={name} width={size} height={size} loading={eager ? 'eager' : 'lazy'} decoding="async" referrerPolicy="no-referrer"
           onLoad={() => onStatus?.(true)} onError={() => { setBroken(src); onStatus?.(false); }} className="h-full w-full object-cover" />
       ) : (
-        <Package size={Math.round(size * 0.45)} className="text-[#17261F]/30" aria-label={`${name}: no photo`} role="img" />
+        <Package size={Math.round(size * 0.45)} className="text-ink/30" aria-label={`${name}: no photo`} role="img" />
       )}
     </span>
   );
@@ -120,23 +120,23 @@ export function ImageUrlField({ value, onChange, disabled }: { value: string; on
         onStatus={ok => preview && setLoaded({ url: preview, ok })} />
       <div className="min-w-0 flex-1">
         <label htmlFor="p-image-url" className="mb-1.5 block text-sm font-semibold">
-          Product image URL <span className="font-normal text-[#17261F]/55">optional</span>
+          Product image URL <span className="font-normal text-ink/55">optional</span>
         </label>
         <div className="relative">
-          <Link2 size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#17261F]/40" aria-hidden="true" />
+          <Link2 size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink/40" aria-hidden="true" />
           <input id="p-image-url" type="url" inputMode="url" maxLength={2048} value={value} disabled={disabled}
             onChange={e => change(e.target.value)} placeholder="https://example.com/product.jpg" autoComplete="off" spellCheck={false}
             aria-invalid={!!error || undefined} aria-describedby="p-image-url-help"
-            className={`w-full rounded-md border bg-white py-2.5 pl-9 pr-10 text-sm outline-none focus:ring-2 focus:ring-[#F2B705] ${error ? 'border-red-400' : 'border-[#17261F]/20 focus:border-[#17261F]'}`} />
+            className={`w-full rounded-md border bg-field py-2.5 pl-9 pr-10 text-sm outline-none focus:border-ink focus:ring-4 focus:ring-ink/15 ${error ? 'border-danger' : 'border-ink/20 focus:border-ink'}`} />
           {value && (
             <button type="button" onClick={() => change('')} disabled={disabled} aria-label="Clear image URL"
-              className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-1.5 text-[#17261F]/50 hover:bg-[#EAEFE7] hover:text-[#17261F] focus-visible:outline-2 focus-visible:outline-[#17261F]">
+              className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-1.5 text-ink/50 hover:bg-canvas hover:text-ink focus-visible:outline-2 focus-visible:outline-ink">
               <X size={16} />
             </button>
           )}
         </div>
         <p id="p-image-url-help" role={error || status === 'failed' || notAnImage ? 'alert' : undefined}
-          className={`mt-1.5 text-xs ${error || status === 'failed' || notAnImage ? 'text-red-800' : 'text-[#17261F]/55'}`}>
+          className={`mt-1.5 text-xs ${error || status === 'failed' || notAnImage ? 'text-danger-ink' : 'text-ink/55'}`}>
           {error ? error
             : status === 'failed' || notAnImage ? failedMessage
             : status === 'loading' ? 'Loading preview…'
@@ -144,7 +144,7 @@ export function ImageUrlField({ value, onChange, disabled }: { value: string; on
             : 'Paste the address of the image itself (right-click a photo, then "Copy image address").'}
         </p>
         {unwrapped && unwrapped.url === url && (
-          <p className="mt-1 text-xs text-[#1F7A4D]">Using the image address from the {unwrapped.source} link you pasted.</p>
+          <p className="mt-1 text-xs text-success">Using the image address from the {unwrapped.source} link you pasted.</p>
         )}
       </div>
     </div>

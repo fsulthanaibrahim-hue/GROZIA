@@ -1,6 +1,6 @@
 /** Vendors, purchase invoices, supplier payments and damage reports (API: /api/vendors, /api/damage). */
 
-export type VendorSummary = { total_purchases: number; total_paid: number; opening_balance: number; outstanding: number;
+export type VendorSummary = { total_purchases: number; total_paid: number; opening_balance: number; outstanding: number; damage_credit_notes: number; opening_outstanding: number;
   invoices: number; overdue_invoices: number; overdue_amount: number; last_purchase_date: string | null; last_payment_date: string | null;
   pending_deliveries: number };
 
@@ -8,6 +8,7 @@ export type Vendor = {
   id: number; ref: string; company_name: string; logo_url: string | null; gstin: string | null; phone: string | null; email: string | null;
   salesperson_name: string | null; salesperson_phone: string | null; categories: string[]; payment_terms_days: number | null;
   is_active: boolean; summary: VendorSummary;
+  damage_claims?: { items: Damage[]; recovered: number; pending_recovery: number; open_claims: number };
   // full profile
   registration_number?: string | null; address?: string | null; salesperson_email?: string | null; alternative_contact?: string | null;
   bank_account_name?: string | null; bank_account_number?: string | null; bank_ifsc?: string | null; bank_name?: string | null;
@@ -34,18 +35,65 @@ export type ReceivedBatch = { batch_id: number; grn_ref: string | null; batch_nu
   received_quantity: number; invoiced_quantity: number; invoiceable_quantity: number; vendor_id: number | null;
   received_on: string; unit_cost: number | null; gst_rate: number | null; supplier_reference: string | null; location: string };
 
-export type Damage = {
-  id: number; ref: string; product: { id: number; name: string; unit: string; image_url: string | null };
-  batch: { id: number; batch_number: string; expires_on: string | null } | null; location: string; quantity: number;
-  unit_cost: number | null; loss_value: number | null; reason: string; reason_label: string; description: string | null;
-  status: 'pending' | 'approved' | 'rejected'; reported_by: string | null; reported_at: string; decided_by: string | null;
-  decided_at: string | null; decision_note: string | null;
+export type RecoveryType = 'own_loss' | 'vendor_replacement' | 'vendor_compensation';
+export type RecoveryStatus = 'own_loss' | 'awaiting_approval' | 'pending' | 'partly_recovered' | 'recovered' | 'not_applicable';
+
+export type DamageRecovery = {
+  id: number; kind: 'replacement' | 'compensation'; quantity: number | null; amount: number; method: string | null; method_label: string | null;
+  reference: string | null; note: string | null; received_on: string; batch: { id: number; batch_number: string; location: string } | null;
+  recorded_by: string | null; recorded_at: string;
 };
 
+/** One damage report, with every money figure computed by the API (app/services/damage.py): the page never recalculates
+ * a saved report, it only previews a new one with the same formulas. */
+export type Damage = {
+  id: number; ref: string; product: { id: number; name: string; unit: string; image_url: string | null; barcode: string | null; category: string };
+  batch: { id: number; batch_number: string; expires_on: string | null } | null; location: string; location_code: 'store' | 'godown'; quantity: number;
+  unit_cost: number | null; cost_source: 'batch' | 'product'; unit_price: number | null;
+  cost_value: number | null; cost_missing: boolean; written_off: boolean; potential_sales_value: number | null;
+  recovered: number; replaced_quantity: number; replacement_value: number; compensation_received: number;
+  net_loss: number | null; pending_recovery: number | null; recovery_status: RecoveryStatus; recovery_status_label: string;
+  recovery_type: RecoveryType; recovery_type_label: string; vendor: { id: number; company_name: string } | null;
+  expected_quantity: number | null; expected_amount: number | null;
+  /** @deprecated same as cost_value */ loss_value: number | null;
+  reason: string; reason_label: string; description: string | null;
+  status: 'pending' | 'approved' | 'rejected'; reported_by: string | null; reported_at: string; decided_by: string | null;
+  decided_at: string | null; decision_note: string | null; recoveries?: DamageRecovery[];
+};
+
+export type DamageTotals = {
+  damage_cost_total: number; confirmed_recovery_total: number; net_loss_total: number; pending_recovery_total: number;
+  pending_recovery_unknown: number; potential_sales_value_total: number; damage_cost_this_month: number; recovery_this_month: number;
+  net_loss_this_month: number; approved_missing_cost: number; pending_missing_cost: number; ledger_net_loss: number; ledger_matches: boolean;
+  pending: number; approved: number; rejected: number;
+};
+
+export type DamageBatchRow = { id: number; batch_number: string; remaining_quantity: number; pending: number; available: number;
+  expires_on: string | null; expired: boolean; received_on: string; vendor_id: number | null; unit_cost: number | null };
+export type DamageLocation = { counted: boolean; quantity: number | null; pending_damage: number;
+  unbatched: { quantity: number; pending: number; available: number; unit_cost: number | null; cost_source: string }; batches: DamageBatchRow[] };
+export type DamageProduct = { id: number; name: string; barcode: string | null; category: string; unit: string; image_url: string | null;
+  selling_price: number; purchase_cost: number | null; gst_rate: number | null; is_active: boolean;
+  locations: { store: DamageLocation; godown: DamageLocation } };
+
+export const RECOVERY_TYPES: [RecoveryType, string, string][] = [
+  ['own_loss', 'Own business loss', 'The shop bears the cost.'],
+  ['vendor_replacement', 'Vendor replacement', 'The vendor will replace the units; pending until the goods arrive.'],
+  ['vendor_compensation', 'Vendor compensation', 'The vendor will pay or give a credit note; counted only when received.'],
+];
+export const RECOVERY_STYLE: Record<RecoveryStatus, string> = {
+  own_loss: 'bg-mist text-ink/75', awaiting_approval: 'bg-mist text-ink/70', pending: 'bg-warn-soft text-warn-strong',
+  partly_recovered: 'bg-info-soft text-info-strong', recovered: 'bg-success-soft text-success-strong', not_applicable: 'bg-mist text-ink/50',
+};
+
+/** Money in paise, so a preview adds up exactly like the API (2 decimal places, half up). */
+export const paise = (rupees: number) => Math.round(rupees * 100);
+export const rupees = (p: number) => p / 100;
+
 export const INVOICE_STATUS: Record<Invoice['status'], [string, string]> = {
-  unpaid: ['Unpaid', 'bg-[#FFF6DD] text-[#6B4E00]'], partly_paid: ['Partly paid', 'bg-[#E4EEF9] text-[#1c4f8f]'],
-  paid: ['Paid', 'bg-[#E3F2E8] text-[#1F5A34]'], overdue: ['Overdue', 'bg-[#FDECEA] text-[#9E2414]'],
-  cancelled: ['Cancelled', 'bg-[#F1F1EF] text-[#17261F]/60 line-through'],
+  unpaid: ['Unpaid', 'bg-warn-soft text-warn-strong'], partly_paid: ['Partly paid', 'bg-info-soft text-info-strong'],
+  paid: ['Paid', 'bg-success-soft text-success-strong'], overdue: ['Overdue', 'bg-danger-soft text-danger-strong'],
+  cancelled: ['Cancelled', 'bg-mist text-ink/60 line-through'],
 };
 
 export type VendorProduct = { product_id: number; name: string; image_url: string | null; barcode: string | null; category: string; unit: string;
@@ -63,6 +111,6 @@ export function lineMoney(qty: number, cost: string, rate: string) {
 }
 
 export const DAMAGE_REASONS: [string, string][] = [
-  ['accidental_breakage', 'Accidental breakage'], ['storage_damage', 'Storage damage'], ['handling_damage', 'Handling damage'],
-  ['leakage', 'Leakage'], ['expired', 'Expired'], ['other', 'Other internal loss'],
+  ['accidental_breakage', 'Broken (accidental breakage)'], ['spoiled', 'Spoiled'], ['leakage', 'Leakage'], ['expired', 'Expired'],
+  ['handling_damage', 'Handling damage'], ['storage_damage', 'Storage damage'], ['other', 'Other internal loss'],
 ];

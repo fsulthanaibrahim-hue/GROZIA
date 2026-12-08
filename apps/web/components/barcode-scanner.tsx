@@ -28,6 +28,17 @@ export function BarcodeScanner({ onCode, onClose, busy, message }: {
   useEffect(() => {
     let stopped = false;
     let stop: (() => void) | null = null;
+    // @zxing/library 0.23.0 bug: its NotFoundException does not extend ReaderException, so MultiFormatReader prints
+    // "non-ReaderException from reader" for EVERY camera frame without a barcode (a normal miss, many per second).
+    // While this scanner is open, drop exactly those warnings when the error is an ordinary miss (not found, checksum,
+    // format); every other warning still reaches the console. The original console.warn is restored on close.
+    const warn = console.warn;
+    console.warn = (...args: unknown[]) => {
+      const ex = args[1] as { kind?: string; name?: string } | undefined;
+      const miss = /NotFound|Checksum|Format/.test(`${ex?.kind ?? ''} ${(ex?.constructor as { kind?: string } | undefined)?.kind ?? ''} ${ex?.name ?? ''}`);
+      if (typeof args[0] === 'string' && args[0].startsWith('MultiFormatReader: non-ReaderException') && miss) return;
+      warn.apply(console, args);
+    };
     const hit = (code: string) => {
       const now = Date.now();
       if (!code || (last.current && last.current.code === code && now - last.current.at < 2500)) return;
@@ -64,9 +75,21 @@ export function BarcodeScanner({ onCode, onClose, busy, message }: {
           stop = () => { clearTimeout(timer); stream.getTracks().forEach(t => t.stop()); };
         } else {
           const { BrowserMultiFormatReader } = await import('@zxing/browser');
-          const reader = new BrowserMultiFormatReader();
+          const { BarcodeFormat, DecodeHintType } = await import('@zxing/library');
+          // only the formats a shop uses (fewer readers per frame: faster, fewer false attempts)
+          const hints = new Map([[DecodeHintType.POSSIBLE_FORMATS, [BarcodeFormat.EAN_13, BarcodeFormat.EAN_8, BarcodeFormat.UPC_A,
+            BarcodeFormat.UPC_E, BarcodeFormat.CODE_128, BarcodeFormat.CODE_39, BarcodeFormat.ITF, BarcodeFormat.QR_CODE, BarcodeFormat.DATA_MATRIX]]]);
+          const reader = new BrowserMultiFormatReader(hints, { delayBetweenScanAttempts: 150, delayBetweenScanSuccess: 600 });
+          let reported = false;
           const controls = await reader.decodeFromConstraints({ video: { facingMode: { ideal: 'environment' } }, audio: false }, video,
-            result => { if (result) hit(result.getText().trim()); });
+            (result, error) => {
+              if (result) { hit(result.getText().trim()); return; }
+              // A frame without a readable code is a normal miss (NotFound / Checksum / Format): never an error. Anything
+              // else is noted once, without stopping the scanner or the bill.
+              // the library's own error kind (class names are shortened in a production build, so not error.name)
+              const kind = (error?.constructor as { kind?: string } | undefined)?.kind ?? (error as { name?: string } | undefined)?.name ?? '';
+              if (error && !reported && !/NotFound|Checksum|Format/.test(kind)) { reported = true; console.warn('Barcode scanner:', kind || error); }
+            });
           if (stopped) { controls.stop(); return; }
           stop = () => controls.stop();
         }
@@ -78,17 +101,17 @@ export function BarcodeScanner({ onCode, onClose, busy, message }: {
           : 'The camera could not be started. Search by name or barcode instead.');
       }
     })();
-    return () => { stopped = true; stop?.(); };
+    return () => { stopped = true; stop?.(); console.warn = warn; };
   }, []);
 
   return (
     <Modal title="Scan a barcode or QR code" onClose={onClose}
       footer={<button onClick={onClose} className={`flex-1 ${SECONDARY_BTN}`}>Done</button>}>
       <div className="space-y-3 px-6 py-5">
-        <div className="relative aspect-[4/3] overflow-hidden rounded-lg bg-[#17261F]">
+        <div className="relative aspect-[4/3] overflow-hidden rounded-lg bg-inverse">
           <video ref={videoRef} muted playsInline aria-label="Camera preview" className={`h-full w-full object-cover ${state === 'unavailable' ? 'hidden' : ''}`} />
           {state === 'scanning' && (
-            <div aria-hidden="true" className="pointer-events-none absolute inset-x-8 top-1/2 h-0.5 -translate-y-1/2 bg-[#F2B705] shadow-[0_0_12px_#F2B705]" />
+            <div aria-hidden="true" className="pointer-events-none absolute inset-x-8 top-1/2 h-0.5 -translate-y-1/2 bg-white shadow-[0_0_12px_rgb(255_255_255/0.8)]" />
           )}
           {state !== 'scanning' && (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-6 text-center text-white">
@@ -98,8 +121,8 @@ export function BarcodeScanner({ onCode, onClose, busy, message }: {
           )}
         </div>
         <p aria-live="polite" className={`min-h-[2.5rem] rounded-md px-3 py-2 text-sm ${
-          busy ? 'bg-[#F6F9F4] text-[#17261F]/70'
-            : message?.tone === 'error' ? 'bg-red-50 text-red-800' : message?.tone === 'ok' ? 'bg-[#E3F2E8] text-[#1F5A34]' : 'bg-[#F6F9F4] text-[#17261F]/60'}`}>
+          busy ? 'bg-mist text-ink/70'
+            : message?.tone === 'error' ? 'bg-danger-soft text-danger-ink' : message?.tone === 'ok' ? 'bg-success-soft text-success-strong' : 'bg-mist text-ink/60'}`}>
           {busy ? 'Looking up the product…' : message?.text ?? 'Hold the code steady inside the frame. Each product found is added to the bill.'}
         </p>
       </div>

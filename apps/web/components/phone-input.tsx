@@ -35,7 +35,7 @@ export const PhoneInput = forwardRef<HTMLInputElement, {
   return (
     <div>
       <div className="relative">
-        <Phone size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#17261F]/45" />
+        <Phone size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink/45" />
         <input
           ref={ref}
           id={id}
@@ -62,13 +62,13 @@ export const PhoneInput = forwardRef<HTMLInputElement, {
             onChange(sanitizeMobile(e.clipboardData.getData('text')));
           }}
           onBlur={() => setTouched(true)}
-          className={`${INPUT} pl-9 tabular-nums tracking-wide ${large ? 'text-lg' : ''} ${message ? 'border-[#C8321E] focus:border-[#C8321E]' : ''}`}
+          className={`${INPUT} pl-9 tabular-nums tracking-wide ${large ? 'text-lg' : ''} ${message ? 'border-danger focus:border-danger' : ''}`}
         />
-        <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs tabular-nums text-[#17261F]/45" aria-hidden="true">
+        <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs tabular-nums text-ink/45" aria-hidden="true">
           {digits}/10
         </span>
       </div>
-      <p id={describedBy} className={`mt-1.5 min-h-5 text-xs ${message ? 'text-[#B42318]' : 'text-[#17261F]/60'}`} aria-live="polite">
+      <p id={describedBy} className={`mt-1.5 min-h-5 text-xs ${message ? 'text-danger-strong' : 'text-ink/60'}`} aria-live="polite">
         {message || status}
       </p>
     </div>

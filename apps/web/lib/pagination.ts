@@ -44,6 +44,9 @@ export function usePagedList<T, X extends object = object>(
   const [pageState, setPageState] = useState({ key: filterKey, page: 1 });
   const page = pageState.key === filterKey ? pageState.page : 1;
   const [data, setData] = useState<(Paged<T> & X) | null>(null);
+  // the request the data on screen answers: right after the filters change, `loading` is still false for one render while
+  // `data` holds the previous filters' rows, so "are these rows for what is asked now?" is `current`, not `!loading`
+  const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [tick, setTick] = useState(0);
@@ -60,6 +63,7 @@ export function usePagedList<T, X extends object = object>(
       .then(d => {
         if (!d) return;
         setData(d);
+        setLoadedUrl(url);
         setError('');
         if (d.page !== page) setPageState({ key: filterKey, page: d.page }); // server clamped a page past the end
       })
@@ -75,6 +79,8 @@ export function usePagedList<T, X extends object = object>(
     page,
     pageSize,
     loading,
+    /** the rows shown were loaded for the current filters and page (no newer request pending) */
+    current: !loading && url !== null && loadedUrl === url,
     error,
     setPage: (p: number) => setPageState({ key: filterKey, page: p }),
     reload,

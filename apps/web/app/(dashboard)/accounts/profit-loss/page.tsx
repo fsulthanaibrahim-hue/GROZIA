@@ -47,7 +47,7 @@ export default function ProfitLossPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <RangePicker value={range} onChange={setRange} />
         <label className="flex items-center gap-2 text-sm">Group by
-          <select value={group} onChange={e => setGroup(e.target.value as Group)} className={`rounded-md border border-[#17261F]/20 bg-white px-3 py-2 ${FOCUS}`}>
+          <select value={group} onChange={e => setGroup(e.target.value as Group)} className={`rounded-lg border border-ink/18 bg-surface px-3 py-2 ${FOCUS}`}>
             <option value="day">Day</option>
             <option value="week">Week</option>
             <option value="month">Month</option>
@@ -60,18 +60,18 @@ export default function ProfitLossPage() {
         <>
           <div className="grid gap-4 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
             {/* ---------- Result ---------- */}
-            <section className={`${CARD} p-6 ${t.result === 'loss' ? 'border-l-4 border-l-[#C8321E]' : t.result === 'profit' ? 'border-l-4 border-l-[#3E8E5A]' : ''}`}>
+            <section className={`${CARD} p-6 ${t.result === 'loss' ? 'border-l-4 border-l-danger' : t.result === 'profit' ? 'border-l-4 border-l-success' : ''}`}>
               <p className="flex items-center gap-2 text-sm font-semibold">
-                {t.result === 'profit' ? <TrendingUp size={18} className="text-[#25673D]" /> : t.result === 'loss' ? <TrendingDown size={18} className="text-[#C8321E]" /> : <Minus size={18} />}
-                <span className={resultTone === 'good' ? 'text-[#1F5A34]' : resultTone === 'bad' ? 'text-[#9E2414]' : ''}>
+                {t.result === 'profit' ? <TrendingUp size={18} className="text-success-strong" /> : t.result === 'loss' ? <TrendingDown size={18} className="text-danger" /> : <Minus size={18} />}
+                <span className={resultTone === 'good' ? 'text-success-strong' : resultTone === 'bad' ? 'text-danger-strong' : ''}>
                   {t.result === 'profit' ? 'Net profit' : t.result === 'loss' ? 'Net loss' : 'Break-even'}
                 </span>
               </p>
-              <p className={`font-display mt-1 text-4xl font-extrabold tabular-nums sm:text-5xl ${resultTone === 'bad' ? 'text-[#9E2414]' : ''}`}>
+              <p className={`font-display mt-1 text-4xl font-extrabold tabular-nums sm:text-5xl ${resultTone === 'bad' ? 'text-danger-strong' : ''}`}>
                 {t.net_profit < 0 ? '−' : ''}{inr(Math.abs(t.net_profit))}
               </p>
-              <p className="mt-1 text-sm text-[#17261F]/65">
-                Profit margin <b className="text-[#17261F]">{pct(t.profit_margin)}</b>
+              <p className="mt-1 text-sm text-ink/65">
+                Profit margin <b className="text-ink">{pct(t.profit_margin)}</b>
                 {t.profit_margin === null && ' (no revenue in this period)'} · {t.transactions} {t.transactions === 1 ? 'bill' : 'bills'}
               </p>
               <div className="mt-4"><DataNotes pnl={t} canFixCosts={canFixCosts} /></div>
@@ -91,13 +91,13 @@ export default function ProfitLossPage() {
                   ['Less operating expenses', -t.operating_expenses, 'sub'],
                   ['Net profit / loss', t.net_profit, 'grand'],
                 ] as const).map(([label, v, kind]) => (
-                  <div key={label} className={`flex justify-between gap-4 ${kind === 'total' ? 'border-t border-[#17261F]/12 pt-1.5 font-semibold' : ''} ${kind === 'grand' ? 'border-t-2 border-[#17261F] pt-2 text-base font-extrabold' : ''}`}>
-                    <dt className={kind === 'sub' ? 'pl-3 text-[#17261F]/65' : ''}>{label}</dt>
-                    <dd className={v < 0 && kind === 'grand' ? 'text-[#9E2414]' : ''}>{v < 0 ? '−' : ''}{inr(Math.abs(v))}</dd>
+                  <div key={label} className={`flex justify-between gap-4 ${kind === 'total' ? 'border-t border-ink/12 pt-1.5 font-semibold' : ''} ${kind === 'grand' ? 'border-t-2 border-ink pt-2 text-base font-extrabold' : ''}`}>
+                    <dt className={kind === 'sub' ? 'pl-3 text-ink/65' : ''}>{label}</dt>
+                    <dd className={v < 0 && kind === 'grand' ? 'text-danger-strong' : ''}>{v < 0 ? '−' : ''}{inr(Math.abs(v))}</dd>
                   </div>
                 ))}
               </dl>
-              <p className="mt-3 text-xs text-[#17261F]/55">Discounts already reduce gross sales: {inr(t.discounts)} given in this period.</p>
+              <p className="mt-3 text-xs text-ink/55">Discounts already reduce gross sales: {inr(t.discounts)} given in this period.</p>
             </section>
           </div>
 
@@ -126,7 +126,7 @@ export default function ProfitLossPage() {
             <div className="-m-5"><div className="overflow-x-auto">
               <table className="w-full min-w-[760px] text-left text-sm tabular-nums">
                 <thead>
-                  <tr className="border-b border-[#17261F]/12 text-xs text-[#17261F]/60">
+                  <tr className="border-b border-ink/12 text-xs text-ink/60">
                     {['Period', 'Bills', 'Gross sales', 'GST', 'Net revenue', 'COGS', 'Gross profit', 'Expenses', 'Net profit', 'Margin'].map((h, i) => (
                       <th key={h} className={`px-4 py-2.5 font-medium ${i ? 'text-right' : ''}`}>{h}</th>
                     ))}
@@ -134,16 +134,16 @@ export default function ProfitLossPage() {
                 </thead>
                 <tbody>
                   {breakdown.pageRows.map(p => (
-                    <tr key={p.key} className="border-b border-[#17261F]/8 last:border-b-0">
+                    <tr key={p.key} className="border-b border-ink/8 last:border-b-0">
                       <td className="px-4 py-2.5 font-medium">{p.label}</td>
                       <td className="px-4 py-2.5 text-right">{p.transactions}</td>
                       <td className="px-4 py-2.5 text-right">{inr(p.gross_sales)}</td>
-                      <td className="px-4 py-2.5 text-right text-[#17261F]/65">{inr(p.gst_collected)}</td>
+                      <td className="px-4 py-2.5 text-right text-ink/65">{inr(p.gst_collected)}</td>
                       <td className="px-4 py-2.5 text-right">{inr(p.net_revenue)}</td>
-                      <td className="px-4 py-2.5 text-right">{inr(p.cogs)}{!p.cogs_complete && <span title="Some lines had no purchase cost" className="ml-1 text-[#B45309]">*</span>}</td>
+                      <td className="px-4 py-2.5 text-right">{inr(p.cogs)}{!p.cogs_complete && <span title="Some lines had no purchase cost" className="ml-1 text-warn-strong">*</span>}</td>
                       <td className="px-4 py-2.5 text-right">{inr(p.gross_profit)}</td>
                       <td className="px-4 py-2.5 text-right">{inr(p.operating_expenses)}</td>
-                      <td className={`px-4 py-2.5 text-right font-semibold ${p.net_profit < 0 ? 'text-[#9E2414]' : ''}`}>{p.net_profit < 0 ? '−' : ''}{inr(Math.abs(p.net_profit))}</td>
+                      <td className={`px-4 py-2.5 text-right font-semibold ${p.net_profit < 0 ? 'text-danger-strong' : ''}`}>{p.net_profit < 0 ? '−' : ''}{inr(Math.abs(p.net_profit))}</td>
                       <td className="px-4 py-2.5 text-right">{pct(p.profit_margin)}</td>
                     </tr>
                   ))}
@@ -156,24 +156,24 @@ export default function ProfitLossPage() {
           <div className="grid gap-4 lg:grid-cols-2">
             <Panel title="Operating expenses by category">
               {Object.keys(t.expenses_by_category).length === 0 ? (
-                <p className="text-sm text-[#17261F]/60">No expenses recorded in this period. Add them under <b>Expenses</b>.</p>
+                <p className="text-sm text-ink/60">No expenses recorded in this period. Add them under <b>Expenses</b>.</p>
               ) : (
                 <dl className="space-y-1.5 text-sm tabular-nums">
                   {Object.entries(t.expenses_by_category).map(([k, v]) => (
                     <div key={k} className="flex justify-between"><dt>{EXPENSE_CATEGORIES[k] ?? k}</dt><dd>{inr(v)}</dd></div>
                   ))}
-                  <div className="flex justify-between border-t border-[#17261F]/12 pt-1.5 font-semibold"><dt>Total</dt><dd>{inr(t.operating_expenses)}</dd></div>
+                  <div className="flex justify-between border-t border-ink/12 pt-1.5 font-semibold"><dt>Total</dt><dd>{inr(t.operating_expenses)}</dd></div>
                 </dl>
               )}
             </Panel>
             <Panel title="Products without a purchase cost">
               {data.products_without_cost.length === 0 ? (
-                <p className="text-sm text-[#17261F]/60">Every product on sale has a purchase cost, so new sales are fully costed.</p>
+                <p className="text-sm text-ink/60">Every product on sale has a purchase cost, so new sales are fully costed.</p>
               ) : (
                 <>
-                  <p className="mb-2 text-sm text-[#17261F]/65">Sales of these products can&rsquo;t be costed until a purchase cost is set{canFixCosts ? ' in Inventory' : ''}:</p>
+                  <p className="mb-2 text-sm text-ink/65">Sales of these products can&rsquo;t be costed until a purchase cost is set{canFixCosts ? ' in Inventory' : ''}:</p>
                   <ul className="flex flex-wrap gap-2">
-                    {data.products_without_cost.map(p => <li key={p.id} className="rounded-full bg-[#D9822B]/12 px-3 py-1 text-sm text-[#6B3A0A]">{p.name}</li>)}
+                    {data.products_without_cost.map(p => <li key={p.id} className="rounded-full bg-warn/12 px-3 py-1 text-sm text-warn-strong">{p.name}</li>)}
                   </ul>
                 </>
               )}

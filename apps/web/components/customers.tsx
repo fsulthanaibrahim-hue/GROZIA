@@ -13,15 +13,16 @@ import { BillModal, BillRow, FOCUS, INPUT, Modal, PRIMARY_BTN, SECONDARY_BTN, Pa
 import { PhoneInput } from '@/components/phone-input';
 import { Pagination } from '@/components/pagination';
 import { StatusBadge } from '@/components/returns';
+import { CustomerAccountPanel } from '@/components/customer-account';
 
 const LABEL = 'mb-1.5 block text-sm font-semibold';
-const OPTIONAL = <span className="font-normal text-[#17261F]/55">(optional)</span>;
-const ERR_BOX = 'rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800';
+const OPTIONAL = <span className="font-normal text-ink/55">(optional)</span>;
+const ERR_BOX = 'rounded-xl border border-danger/20 bg-danger-soft px-3.5 py-2.5 text-sm text-danger-ink';
 
 type Saved = { customer: Customer };
 
 function FieldError({ id, message }: { id: string; message?: string }) {
-  return message ? <p id={id} className="mt-1 text-xs text-[#B42318]">{message}</p> : null;
+  return message ? <p id={id} className="mt-1 text-xs text-danger-strong">{message}</p> : null;
 }
 
 /**
@@ -30,10 +31,12 @@ function FieldError({ id, message }: { id: string; message?: string }) {
  * (PATCH /api/returns/bills/{id}/customer), where the credit limit is hidden.
  */
 export function CustomerFormModal({
-  title, customer, endpoint, method, creditLimit = 'hidden', onClose, onSaved,
+  title, customer, endpoint, method, creditLimit = 'hidden', initial, onClose, onSaved,
 }: {
   title: string;
   customer: Customer | null;
+  /** Starting values for a new customer (e.g. the mobile number already typed at the till). */
+  initial?: Partial<CustomerForm>;
   endpoint: string;
   method: 'POST' | 'PATCH';
   creditLimit?: 'required' | 'optional' | 'hidden';
@@ -41,7 +44,7 @@ export function CustomerFormModal({
   onSaved: (c: Customer, message: string) => void;
 }) {
   const uid = useId();
-  const [form, setForm] = useState<CustomerForm>(() => toForm(customer));
+  const [form, setForm] = useState<CustomerForm>(() => ({ ...toForm(customer), ...initial }));
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -52,7 +55,7 @@ export function CustomerFormModal({
   const set = <K extends keyof CustomerForm>(k: K, v: CustomerForm[K]) => setForm(f => ({ ...f, [k]: v }));
   const id = (k: keyof CustomerForm) => `${uid}-${k}`;
   const aria = (k: keyof CustomerForm) => (errors[k] ? { 'aria-invalid': true, 'aria-describedby': `${id(k)}-err` } : {});
-  const cls = (k: keyof CustomerForm) => `${INPUT} ${errors[k] ? 'border-[#C8321E]' : ''}`;
+  const cls = (k: keyof CustomerForm) => `${INPUT} ${errors[k] ? 'border-danger' : ''}`;
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -86,7 +89,7 @@ export function CustomerFormModal({
       </>}>
       <form id={`${uid}-form`} onSubmit={submit} noValidate className="space-y-6 px-6 py-5">
         <fieldset className="grid gap-4 sm:grid-cols-2">
-          <legend className="mb-3 text-xs font-semibold uppercase tracking-wide text-[#17261F]/55">Customer</legend>
+          <legend className="mb-3 text-xs font-semibold uppercase tracking-wide text-ink/55">Customer</legend>
           <div>
             <label htmlFor={id('name')} className={LABEL}>Full name</label>
             <input id={id('name')} autoFocus autoComplete="off" maxLength={200} value={form.name} onChange={e => set('name', e.target.value)}
@@ -96,7 +99,7 @@ export function CustomerFormModal({
           <div>
             <label htmlFor={id('phone')} className={LABEL}>Mobile number {opts.phoneOptional && OPTIONAL}</label>
             <PhoneInput id={id('phone')} value={form.phone} onChange={v => set('phone', sanitizeMobile(v))} required={!opts.phoneOptional}
-              status={errors.phone ? <span className="text-[#B42318]">{errors.phone}</span> : undefined} />
+              status={errors.phone ? <span className="text-danger-strong">{errors.phone}</span> : undefined} />
           </div>
           <div className="sm:col-span-2">
             <label htmlFor={id('email')} className={LABEL}>Email address {OPTIONAL}</label>
@@ -107,7 +110,7 @@ export function CustomerFormModal({
         </fieldset>
 
         <fieldset className="grid gap-4 sm:grid-cols-2">
-          <legend className="mb-3 text-xs font-semibold uppercase tracking-wide text-[#17261F]/55">Address {OPTIONAL}</legend>
+          <legend className="mb-3 text-xs font-semibold uppercase tracking-wide text-ink/55">Address {OPTIONAL}</legend>
           <div className="sm:col-span-2">
             <label htmlFor={id('address')} className={LABEL}>{FIELD_LABEL.address}</label>
             <input id={id('address')} autoComplete="off" maxLength={300} value={form.address} onChange={e => set('address', e.target.value)}
@@ -153,7 +156,7 @@ export function CustomerFormModal({
         </fieldset>
 
         <fieldset className="grid gap-4 sm:grid-cols-2">
-          <legend className="mb-3 text-xs font-semibold uppercase tracking-wide text-[#17261F]/55">More details {OPTIONAL}</legend>
+          <legend className="mb-3 text-xs font-semibold uppercase tracking-wide text-ink/55">More details {OPTIONAL}</legend>
           <div>
             <label htmlFor={id('date_of_birth')} className={LABEL}>{FIELD_LABEL.date_of_birth}</label>
             <input id={id('date_of_birth')} type="date" min="1900-01-01" max={todayIST()} value={form.date_of_birth}
@@ -169,6 +172,14 @@ export function CustomerFormModal({
                 onChange={e => set('credit_limit', e.target.value)} placeholder={creditLimit === 'optional' ? 'No credit' : 'e.g. 5000'}
                 className={`${cls('credit_limit')} tabular-nums`} {...aria('credit_limit')} />
               <FieldError id={`${id('credit_limit')}-err`} message={errors.credit_limit} />
+            </div>
+          )}
+          {creditLimit !== 'hidden' && (
+            <div>
+              <label htmlFor={id('credit_days')} className={LABEL}>Days to pay a bill on account</label>
+              <input id={id('credit_days')} type="number" min="0" max="365" step="1" inputMode="numeric" value={form.credit_days}
+                onChange={e => set('credit_days', e.target.value)} className={`${cls('credit_days')} tabular-nums`} {...aria('credit_days')} />
+              <FieldError id={`${id('credit_days')}-err`} message={errors.credit_days} />
             </div>
           )}
           <div className="sm:col-span-2">
@@ -194,25 +205,26 @@ function DetailList({ rows }: { rows: [string, React.ReactNode][] }) {
     <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
       {rows.map(([k, v]) => (
         <div key={k} className="min-w-0">
-          <dt className="text-xs text-[#17261F]/60">{k}</dt>
-          <dd className="break-words text-sm font-medium">{v || <span className="font-normal text-[#17261F]/45">Not added</span>}</dd>
+          <dt className="text-xs text-ink/60">{k}</dt>
+          <dd className="break-words text-sm font-medium">{v || <span className="font-normal text-ink/45">Not added</span>}</dd>
         </div>
       ))}
     </dl>
   );
 }
 
-type ProfileTab = 'details' | 'purchases' | 'payments' | 'returns';
+export type ProfileTab = 'details' | 'account' | 'purchases' | 'payments' | 'returns';
 
 /** Full customer profile: details, purchase and payment history, balance, returns, and Edit for permitted roles. */
-export function CustomerProfileModal({ customerId, onClose, onChanged }: {
+export function CustomerProfileModal({ customerId, onClose, onChanged, initialTab = 'details' }: {
   customerId: number;
   onClose: () => void;
   onChanged?: () => void;
+  initialTab?: ProfileTab;
 }) {
   const [profile, setProfile] = useState<CustomerProfile | null>(null);
   const [error, setError] = useState('');
-  const [tab, setTab] = useState<ProfileTab>('details');
+  const [tab, setTab] = useState<ProfileTab>(initialTab);
   const [editing, setEditing] = useState(false);
   const [saved, setSaved] = useState('');
   const [receipt, setReceipt] = useState<Bill | null>(null);
@@ -245,18 +257,20 @@ export function CustomerProfileModal({ customerId, onClose, onChanged }: {
 
   const c = profile?.customer;
   const s = profile?.summary;
-  const tabs: [ProfileTab, string][] = [['details', 'Details'], ['purchases', 'Purchases'], ['payments', 'Payments'],
+  const hasAccount = !!c && (c.credit_limit > 0 || (s?.outstanding ?? 0) > 0);
+  const tabs: [ProfileTab, string][] = [['details', 'Details'], ...(hasAccount ? [['account', 'Credit account'] as [ProfileTab, string]] : []),
+    ['purchases', 'Purchases'], ['payments', 'Payments'],
     ['returns', `Returns${profile?.returns.length ? ` (${profile.returns.length})` : ''}`]];
 
   return (
     <Modal title={c ? c.name : 'Customer'} onClose={onClose} size="xl">
-      {!profile && !error && <p className="px-6 py-10 text-center text-[#17261F]/60" aria-busy="true">Loading customer…</p>}
+      {!profile && !error && <p className="px-6 py-10 text-center text-ink/60" aria-busy="true">Loading customer…</p>}
       {error && <p role="alert" className={`m-6 ${ERR_BOX}`}>{error}</p>}
       {c && s && profile && (
         <div className="space-y-5 px-6 py-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
-            <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-[#17261F]/70">
-              <span className="inline-flex items-center gap-1.5 font-semibold tabular-nums text-[#17261F]"><Phone size={14} />{formatPhone(c.phone)}</span>
+            <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-ink/70">
+              <span className="inline-flex items-center gap-1.5 font-semibold tabular-nums text-ink"><Phone size={14} />{formatPhone(c.phone)}</span>
               {c.email && <span className="inline-flex items-center gap-1.5"><Mail size={14} />{c.email}</span>}
               <span>Registered {dateOnly(c.created_at)}</span>
             </p>
@@ -266,22 +280,22 @@ export function CustomerProfileModal({ customerId, onClose, onChanged }: {
               </button>
             )}
           </div>
-          {saved && <p role="status" className="flex items-center gap-2 rounded-md border border-[#3E8E5A]/30 bg-[#3E8E5A]/10 px-3 py-2 text-sm text-[#1F5A34]"><CheckCircle2 size={16} />{saved}</p>}
+          {saved && <p role="status" className="flex items-center gap-2 rounded-md border border-success/30 bg-success/10 px-3 py-2 text-sm text-success-strong"><CheckCircle2 size={16} />{saved}</p>}
 
-          <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-[#17261F]/15 bg-[#17261F]/15 sm:grid-cols-5">
+          <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-ink/15 bg-ink/15 sm:grid-cols-5">
             {([['Visits', String(s.visits)], ['Total purchases', inr(s.total_spent)], ['Total paid', inr(s.total_paid)],
                ['Outstanding credit', inr(s.outstanding)], ['Refunded', inr(s.refunded)]] as const).map(([k, v]) => (
-              <div key={k} className="bg-white px-3 py-2.5">
-                <dt className="text-xs text-[#17261F]/60">{k}</dt>
-                <dd className={`font-display truncate text-base font-extrabold tabular-nums ${k === 'Outstanding credit' && s.outstanding > 0 ? 'text-[#B42318]' : ''}`}>{v}</dd>
+              <div key={k} className="bg-surface px-3 py-2.5">
+                <dt className="text-xs text-ink/60">{k}</dt>
+                <dd className={`font-display truncate text-base font-extrabold tabular-nums ${k === 'Outstanding credit' && s.outstanding > 0 ? 'text-danger-strong' : ''}`}>{v}</dd>
               </div>
             ))}
           </dl>
 
-          <div role="tablist" aria-label="Customer profile" className="flex gap-1 border-b border-[#17261F]/15">
+          <div role="tablist" aria-label="Customer profile" className="flex gap-1 border-b border-ink/15">
             {tabs.map(([k, label]) => (
               <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
-                className={`-mb-px border-b-2 px-3 py-2 text-sm font-semibold ${FOCUS} ${tab === k ? 'border-[#17261F] text-[#17261F]' : 'border-transparent text-[#17261F]/60 hover:text-[#17261F]'}`}>
+                className={`-mb-px border-b-2 px-3 py-2 text-sm font-semibold ${FOCUS} ${tab === k ? 'border-ink text-ink' : 'border-transparent text-ink/60 hover:text-ink'}`}>
                 {label}
               </button>
             ))}
@@ -299,37 +313,39 @@ export function CustomerProfileModal({ customerId, onClose, onChanged }: {
               ['Country', c.country],
               ['PIN / postal code', c.postal_code],
               ['Date of birth', c.date_of_birth ? dateOnly(`${c.date_of_birth}T12:00:00+05:30`) : null],
-              ['Credit limit', c.credit_limit > 0 ? inr(c.credit_limit) : 'No credit'],
+              ['Credit limit', c.credit_limit > 0 ? `${inr(c.credit_limit)} · ${c.credit_days ?? 30} days to pay` : 'No credit'],
               ['Registered on', dateTime(c.created_at)],
               ['Last updated', c.updated_at ? dateTime(c.updated_at) : 'Never edited'],
               ['Customer notes', c.notes ? <span className="whitespace-pre-wrap">{c.notes}</span> : null],
             ]} />
           )}
 
+          {tab === 'account' && <CustomerAccountPanel customerId={c.id} onChanged={async () => { await load(); bills.reload(); onChanged?.(); }} />}
+
           {(tab === 'purchases' || tab === 'payments') && (
             bills.error ? <p role="alert" className={ERR_BOX}>{bills.error}</p>
-            : !bills.data ? <p className="py-6 text-center text-sm text-[#17261F]/60" aria-busy="true">Loading bills…</p>
-            : bills.data.items.length === 0 ? <p className="rounded-lg border border-[#17261F]/15 px-4 py-8 text-center text-sm text-[#17261F]/60">No bills yet.</p>
+            : !bills.data ? <p className="py-6 text-center text-sm text-ink/60" aria-busy="true">Loading bills…</p>
+            : bills.data.items.length === 0 ? <p className="rounded-lg border border-ink/15 px-4 py-8 text-center text-sm text-ink/60">No bills yet.</p>
             : (
-              <div className="overflow-hidden rounded-lg border border-[#17261F]/15">
+              <div className="overflow-hidden rounded-lg border border-ink/15">
                 {tab === 'purchases' ? (
                   <ul>{bills.data.items.map(b => <BillRow key={b.id} bill={b} onOpen={setReceipt} />)}</ul>
                 ) : (
                   <div className="overflow-x-auto">
                     <table className="w-full min-w-[600px] text-left text-sm tabular-nums">
-                      <thead><tr className="border-b border-[#17261F]/15 text-xs text-[#17261F]/60">
+                      <thead><tr className="border-b border-ink/15 text-xs text-ink/60">
                         <th className="px-4 py-2.5 font-medium">Date</th><th className="px-4 py-2.5 font-medium">Bill</th>
                         <th className="px-4 py-2.5 font-medium">Method</th><th className="px-4 py-2.5 text-right font-medium">Paid</th>
                         <th className="px-4 py-2.5 text-right font-medium">Balance</th><th className="px-4 py-2.5 font-medium">Status</th>
                       </tr></thead>
                       <tbody>
                         {bills.data.items.map(b => (
-                          <tr key={b.id} className="border-b border-[#17261F]/10 last:border-b-0">
+                          <tr key={b.id} className="border-b border-ink/10 last:border-b-0">
                             <td className="px-4 py-2.5">{dateTime(b.created_at)}</td>
                             <td className="px-4 py-2.5"><button onClick={() => setReceipt(b)} className={`font-semibold underline-offset-2 hover:underline ${FOCUS}`}>{b.bill_number}</button></td>
-                            <td className="px-4 py-2.5">{PAYMENT_LABEL[b.payment_method]}{b.payment_reference && <span className="block text-xs text-[#17261F]/55">Ref {b.payment_reference}</span>}</td>
+                            <td className="px-4 py-2.5">{PAYMENT_LABEL[b.payment_method]}{b.payment_reference && <span className="block text-xs text-ink/55">Ref {b.payment_reference}</span>}</td>
                             <td className="px-4 py-2.5 text-right">{inr(b.amount_paid ?? 0)}</td>
-                            <td className={`px-4 py-2.5 text-right ${(b.balance_due ?? 0) > 0 ? 'font-semibold text-[#B42318]' : 'text-[#17261F]/55'}`}>{inr(b.balance_due ?? 0)}</td>
+                            <td className={`px-4 py-2.5 text-right ${(b.balance_due ?? 0) > 0 ? 'font-semibold text-danger-strong' : 'text-ink/55'}`}>{inr(b.balance_due ?? 0)}</td>
                             <td className="px-4 py-2.5"><PaymentStatusBadge status={payStatus(b.total, b.amount_paid ?? 0)} /></td>
                           </tr>
                         ))}
@@ -343,8 +359,8 @@ export function CustomerProfileModal({ customerId, onClose, onChanged }: {
           )}
           {tab === 'payments' && profile.returns.some(r => r.refunded_at) && (
             <section>
-              <h3 className="mb-2 text-sm font-semibold text-[#17261F]/70">Refunds paid to the customer</h3>
-              <ul className="divide-y divide-[#17261F]/10 rounded-lg border border-[#17261F]/15 text-sm">
+              <h3 className="mb-2 text-sm font-semibold text-ink/70">Refunds paid to the customer</h3>
+              <ul className="divide-y divide-ink/10 rounded-lg border border-ink/15 text-sm">
                 {profile.returns.filter(r => r.refunded_at).map(r => (
                   <li key={r.id} className="flex flex-wrap justify-between gap-2 px-4 py-2.5 tabular-nums">
                     <span>{dateTime(r.refunded_at)} · {r.number} · {r.bill_number} · {PAYMENT_LABEL[r.refund_method as Bill['payment_method']] ?? r.refund_method}</span>
@@ -356,19 +372,19 @@ export function CustomerProfileModal({ customerId, onClose, onChanged }: {
           )}
 
           {tab === 'returns' && (profile.returns.length === 0 ? (
-            <p className="rounded-lg border border-[#17261F]/15 px-4 py-8 text-center text-sm text-[#17261F]/60">No returns.</p>
+            <p className="rounded-lg border border-ink/15 px-4 py-8 text-center text-sm text-ink/60">No returns.</p>
           ) : (
-            <div className="overflow-x-auto rounded-lg border border-[#17261F]/15">
+            <div className="overflow-x-auto rounded-lg border border-ink/15">
               <table className="w-full min-w-[640px] text-left text-sm tabular-nums">
-                <thead><tr className="border-b border-[#17261F]/15 text-xs text-[#17261F]/60">
+                <thead><tr className="border-b border-ink/15 text-xs text-ink/60">
                   <th className="px-4 py-2.5 font-medium">Return</th><th className="px-4 py-2.5 font-medium">Bill</th>
                   <th className="px-4 py-2.5 font-medium">Product</th><th className="px-4 py-2.5 font-medium">Reason</th>
                   <th className="px-4 py-2.5 text-right font-medium">Refund</th><th className="px-4 py-2.5 font-medium">Status</th>
                 </tr></thead>
                 <tbody>
                   {profile.returns.map(r => (
-                    <tr key={r.id} className="border-b border-[#17261F]/10 last:border-b-0">
-                      <td className="px-4 py-2.5"><span className="font-semibold">{r.number}</span><span className="block text-xs text-[#17261F]/55">{dateOnly(r.created_at)}</span></td>
+                    <tr key={r.id} className="border-b border-ink/10 last:border-b-0">
+                      <td className="px-4 py-2.5"><span className="font-semibold">{r.number}</span><span className="block text-xs text-ink/55">{dateOnly(r.created_at)}</span></td>
                       <td className="px-4 py-2.5">{r.bill_number}</td>
                       <td className="px-4 py-2.5">{r.quantity} × {r.product_name}</td>
                       <td className="px-4 py-2.5">{r.reason}</td>
@@ -405,7 +421,7 @@ export function ReturnCustomerPanel({ billId, customer, canEdit, onChange }: {
   const endpoint = `/api/returns/bills/${billId}/customer`;
 
   if (!customer) {
-    return <p className="text-sm text-[#17261F]/65">No customer is linked to this bill.</p>;
+    return <p className="text-sm text-ink/65">No customer is linked to this bill.</p>;
   }
 
   const saveEmail = async (e: React.FormEvent) => {
@@ -428,10 +444,10 @@ export function ReturnCustomerPanel({ billId, customer, canEdit, onChange }: {
     <div className="space-y-3">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 space-y-1 text-sm">
-          <p className="flex items-center gap-2 font-semibold"><UserRound size={15} className="text-[#17261F]/55" />{customer.name}</p>
-          <p className="flex items-center gap-2 tabular-nums text-[#17261F]/75"><Phone size={15} className="text-[#17261F]/55" />{formatPhone(customer.phone)}</p>
-          {customer.email && <p className="flex items-center gap-2 break-all text-[#17261F]/75"><Mail size={15} className="shrink-0 text-[#17261F]/55" />{customer.email}</p>}
-          <p className="flex items-start gap-2 text-[#17261F]/75"><MapPin size={15} className="mt-0.5 shrink-0 text-[#17261F]/55" />{address ?? <span className="text-[#17261F]/50">No address added</span>}</p>
+          <p className="flex items-center gap-2 font-semibold"><UserRound size={15} className="text-ink/55" />{customer.name}</p>
+          <p className="flex items-center gap-2 tabular-nums text-ink/75"><Phone size={15} className="text-ink/55" />{formatPhone(customer.phone)}</p>
+          {customer.email && <p className="flex items-center gap-2 break-all text-ink/75"><Mail size={15} className="shrink-0 text-ink/55" />{customer.email}</p>}
+          <p className="flex items-start gap-2 text-ink/75"><MapPin size={15} className="mt-0.5 shrink-0 text-ink/55" />{address ?? <span className="text-ink/50">No address added</span>}</p>
         </div>
         {canEdit && (
           <button type="button" onClick={() => { setSaved(''); setEditing(true); }} className={`${SECONDARY_BTN} px-3 py-1.5 text-sm`}>
@@ -441,19 +457,19 @@ export function ReturnCustomerPanel({ billId, customer, canEdit, onChange }: {
       </div>
 
       {!customer.email && canEdit && (
-        <form onSubmit={saveEmail} noValidate className="rounded-lg border border-dashed border-[#17261F]/25 bg-[#F6F9F4] p-3">
+        <form onSubmit={saveEmail} noValidate className="rounded-lg border border-dashed border-ink/25 bg-mist p-3">
           <label htmlFor={`${uid}-email`} className="mb-1.5 block text-sm font-semibold">No email on file. Add the customer’s email</label>
           <div className="flex flex-col gap-2 sm:flex-row">
             <input id={`${uid}-email`} type="email" inputMode="email" autoComplete="off" maxLength={254} value={email}
               onChange={e => { setEmail(e.target.value); setEmailError(''); }} placeholder="name@example.com"
               aria-invalid={emailError ? true : undefined} aria-describedby={emailError ? `${uid}-email-err` : undefined}
-              className={`${INPUT} py-2 ${emailError ? 'border-[#C8321E]' : ''}`} />
+              className={`${INPUT} py-2 ${emailError ? 'border-danger' : ''}`} />
             <button type="submit" disabled={saving} className={`${PRIMARY_BTN} shrink-0 py-2`}>{saving ? 'Saving…' : 'Save email'}</button>
           </div>
-          {emailError && <p id={`${uid}-email-err`} role="alert" className="mt-1.5 text-xs text-[#B42318]">{emailError}</p>}
+          {emailError && <p id={`${uid}-email-err`} role="alert" className="mt-1.5 text-xs text-danger-strong">{emailError}</p>}
         </form>
       )}
-      {saved && <p role="status" className="flex items-center gap-2 text-sm text-[#1F5A34]"><CheckCircle2 size={16} />{saved}</p>}
+      {saved && <p role="status" className="flex items-center gap-2 text-sm text-success-strong"><CheckCircle2 size={16} />{saved}</p>}
 
       {editing && (
         <CustomerFormModal title="Edit customer details" customer={customer} endpoint={endpoint} method="PATCH"

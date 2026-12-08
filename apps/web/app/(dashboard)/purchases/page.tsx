@@ -23,8 +23,8 @@ type Voucher = { voucher_number: string; type: string; type_label: string; date:
   reference: string; debit: string; credit: string; amount: number; narration: string; status: string; journal: string | null; created_by: string | null };
 
 const PAY: Record<Row['payment_status'], [string, string]> = {
-  unpaid: ['Unpaid', 'bg-[#FFF6DD] text-[#6B4E00]'], partly_paid: ['Partly paid', 'bg-[#E4EEF9] text-[#1c4f8f]'], paid: ['Paid', 'bg-[#E3F2E8] text-[#1F5A34]'],
-  overdue: ['Overdue', 'bg-[#FDECEA] text-[#9E2414]'], cancelled: ['Cancelled', 'bg-[#F1F1EF] text-[#17261F]/60'],
+  unpaid: ['Unpaid', 'bg-warn-soft text-warn-strong'], partly_paid: ['Partly paid', 'bg-info-soft text-info-strong'], paid: ['Paid', 'bg-success-soft text-success-strong'],
+  overdue: ['Overdue', 'bg-danger-soft text-danger-strong'], cancelled: ['Cancelled', 'bg-mist text-ink/60'],
 };
 const SOLD: Record<Row['sales_status'], string> = { not_sold: 'Not sold yet', partially_sold: 'Partly sold', fully_sold: 'Fully sold' };
 
@@ -49,7 +49,7 @@ export default function PurchasesPage() {
   const f = new URLSearchParams({ ...(vendorId ? { vendor_id: vendorId } : {}), ...(from ? { date_from: from } : {}), ...(to ? { date_to: to } : {}) });
   const tabs: [Tab, string][] = [['overview', 'Overview'], ['register', 'Purchases & credit stock'], ['receipts', 'Payment receipts'], ['vouchers', 'Vouchers']];
   return (
-    <div className="min-h-full bg-[#EAEFE7] px-4 pb-10 pt-6 text-[#17261F] sm:px-6 lg:px-8">
+    <div className="min-h-full bg-canvas px-4 pb-12 pt-6 text-ink sm:px-6 lg:px-8 lg:pt-8">
       <div className="mx-auto max-w-7xl space-y-4">
         <PageHeader icon={ShoppingBasket} title="Purchases" description="Cash and credit purchases from suppliers, what is still payable, how much of the stock bought on credit has sold, receipts and vouchers. Record invoices and payments on each supplier's page." />
         <div className="flex flex-wrap items-center gap-2">
@@ -60,10 +60,10 @@ export default function PurchasesPage() {
           <label className="flex items-center gap-1 text-xs font-semibold">To<input type="date" value={to} onChange={e => setTo(e.target.value)} className={SMALL_INPUT} /></label>
           {(vendorId || from || to) && <button onClick={() => { setVendorId(''); setFrom(''); setTo(''); }} className="text-sm font-semibold underline">Clear</button>}
         </div>
-        <div role="tablist" aria-label="Purchases" className="inline-flex flex-wrap rounded-lg border border-[#17261F]/15 bg-white p-1">
+        <div role="tablist" aria-label="Purchases" className="inline-flex max-w-full flex-wrap gap-0.5 rounded-xl border border-ink/8 bg-surface p-1 shadow-[var(--shadow-card)]">
           {tabs.map(([k, l]) => (
             <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
-              className={`rounded-md px-3 py-1.5 text-sm font-semibold ${FOCUS} ${tab === k ? 'bg-[#17261F] text-[#EAEFE7]' : 'text-[#17261F]/70 hover:bg-[#F6F9F4]'}`}>{l}</button>
+              className={`rounded-lg px-3.5 py-1.5 text-sm font-semibold transition ${FOCUS} ${tab === k ? 'bg-primary text-on-primary shadow-sm' : 'text-ink/65 hover:bg-mist hover:text-ink'}`}>{l}</button>
           ))}
         </div>
         {tab === 'overview' && <Overview q={f.toString()} onOpen={() => setTab('register')} />}
@@ -91,12 +91,12 @@ function Overview({ q, onOpen }: { q: string; onOpen: () => void }) {
     <section aria-label="Purchase overview" className="space-y-3">
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-5">
         {cards.map(([l, v, h]) => (
-          <div key={l} className={`${CARD} p-4`}><p className="text-sm text-[#17261F]/65">{l}</p>
-            <p className={`font-display mt-1 text-2xl font-extrabold tabular-nums ${l === 'Overdue' && s.overdue_amount > 0 ? 'text-[#9E2414]' : ''}`}>{v}</p>
-            {h && <p className="text-xs text-[#17261F]/55">{h}</p>}</div>
+          <div key={l} className={`${CARD} p-4`}><p className="text-sm text-ink/65">{l}</p>
+            <p className={`font-display mt-1 text-2xl font-extrabold tabular-nums ${l === 'Overdue' && s.overdue_amount > 0 ? 'text-danger-strong' : ''}`}>{v}</p>
+            {h && <p className="text-xs text-ink/55">{h}</p>}</div>
         ))}
       </div>
-      <p className="text-xs text-[#17261F]/60">{s.basis} Selling stock never pays a supplier: payments are recorded separately.</p>
+      <p className="text-xs text-ink/60">{s.basis} Selling stock never pays a supplier: payments are recorded separately.</p>
       <button onClick={onOpen} className="text-sm font-semibold underline">See every purchase and its sales →</button>
     </section>
   );
@@ -116,9 +116,9 @@ function Register({ q }: { q: URLSearchParams }) {
   const { data, error } = useData<Row[]>(`/api/purchases?${qs}`);
   return (
     <section className={CARD} aria-label="Purchase register">
-      <div className="flex flex-wrap items-center gap-2 border-b border-[#17261F]/10 px-4 py-3">
+      <div className="flex flex-wrap items-center gap-2 border-b border-ink/10 px-4 py-3">
         <label className="relative min-w-[200px] flex-1"><span className="sr-only">Search</span>
-          <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#17261F]/45" />
+          <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink/45" />
           <input value={term} onChange={e => setTerm(e.target.value)} placeholder="Invoice, supplier or product" className={`${SMALL_INPUT} w-full pl-9`} /></label>
         <select aria-label="Purchase type" value={type} onChange={e => setType(e.target.value)} className={SMALL_INPUT}>
           <option value="">Cash and credit</option><option value="cash">Cash purchases</option><option value="credit">Credit purchases</option></select>
@@ -129,30 +129,30 @@ function Register({ q }: { q: URLSearchParams }) {
           <option value="">Any sales status</option><option value="not_sold">Not sold yet</option><option value="partially_sold">Partly sold</option><option value="fully_sold">Fully sold</option></select>
       </div>
       {error && <ErrorBox message={error} />}
-      {!data ? <div className="p-4"><Skeleton rows={4} h="h-10" /></div> : data.length === 0 ? <p className="p-5 text-sm text-[#17261F]/60">No purchases match.</p> : (
+      {!data ? <div className="p-4"><Skeleton rows={4} h="h-10" /></div> : data.length === 0 ? <p className="p-5 text-sm text-ink/60">No purchases match.</p> : (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[1150px] text-sm">
-            <thead className="bg-[#F6F9F4] text-left text-xs uppercase tracking-wide text-[#17261F]/55"><tr>
+            <thead className="bg-mist text-left text-xs uppercase tracking-wide text-ink/55"><tr>
               <th className="px-4 py-2">Invoice · supplier</th><th className="px-3 py-2">Type</th><th className="px-3 py-2">Product · delivery</th><th className="px-3 py-2 text-right">Bought</th>
               <th className="px-3 py-2 text-right">Cost</th><th className="px-3 py-2 text-right">Line total</th><th className="px-3 py-2 text-right">Sold</th><th className="px-3 py-2 text-right">Left</th>
               <th className="px-3 py-2">Sales</th><th className="px-3 py-2 text-right">Invoice paid</th><th className="px-3 py-2 text-right">Owed</th><th className="px-3 py-2">Payment</th></tr></thead>
-            <tbody className="divide-y divide-[#17261F]/8">{data.map((r, i) => (
+            <tbody className="divide-y divide-ink/8">{data.map((r, i) => (
               <tr key={`${r.invoice_id}-${i}`}>
-                <td className="px-4 py-2"><p className="font-semibold">{r.invoice_number}</p><Link href={`/vendors/${r.vendor_id}`} className="text-xs text-[#17261F]/65 hover:underline">{r.vendor}</Link>
-                  <p className="text-xs text-[#17261F]/55">{r.invoice_date}{r.due_date ? ` · due ${r.due_date}` : ''}</p></td>
-                <td className="px-3 py-2"><span className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ${r.purchase_type === 'cash' ? 'bg-[#E3F2E8] text-[#1F5A34]' : 'bg-[#E4EEF9] text-[#1c4f8f]'}`}>{r.purchase_type}</span></td>
-                <td className="px-3 py-2"><p className="font-semibold">{r.product}</p><p className="text-xs text-[#17261F]/55">{r.grn_ref} · batch {r.batch_number}</p></td>
+                <td className="px-4 py-2"><p className="font-semibold">{r.invoice_number}</p><Link href={`/vendors/${r.vendor_id}`} className="text-xs text-ink/65 hover:underline">{r.vendor}</Link>
+                  <p className="text-xs text-ink/55">{r.invoice_date}{r.due_date ? ` · due ${r.due_date}` : ''}</p></td>
+                <td className="px-3 py-2"><span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ring-inset ring-current/15 ${r.purchase_type === 'cash' ? 'bg-success-soft text-success-strong' : 'bg-info-soft text-info-strong'}`}>{r.purchase_type}</span></td>
+                <td className="px-3 py-2"><p className="font-semibold">{r.product}</p><p className="text-xs text-ink/55">{r.grn_ref} · batch {r.batch_number}</p></td>
                 <td className="px-3 py-2 text-right tabular-nums">{r.invoiced_quantity}</td><td className="px-3 py-2 text-right tabular-nums">{inr(r.unit_cost)}</td>
                 <td className="px-3 py-2 text-right tabular-nums">{inr(r.line_total)}</td>
                 <td className="px-3 py-2 text-right tabular-nums">{r.sold}</td><td className="px-3 py-2 text-right tabular-nums">{r.remaining}</td>
                 <td className="px-3 py-2 text-xs">{SOLD[r.sales_status]}</td>
                 <td className="px-3 py-2 text-right tabular-nums">{inr(r.invoice_paid)}</td><td className="px-3 py-2 text-right font-semibold tabular-nums">{inr(r.invoice_outstanding)}</td>
-                <td className="px-3 py-2"><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${PAY[r.payment_status][1]}`}>{PAY[r.payment_status][0]}</span></td>
+                <td className="px-3 py-2"><span className={`inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset ring-current/15 ${PAY[r.payment_status][1]}`}>{PAY[r.payment_status][0]}</span></td>
               </tr>))}</tbody>
           </table>
         </div>
       )}
-      <p className="border-t border-[#17261F]/10 px-4 py-2 text-xs text-[#17261F]/55">Sold / left are counted per delivery (batch) from recorded sales (sales take the earliest-expiring batch first), including units moved between Store and Godown. Payment status is the invoice&rsquo;s; selling never marks it paid.</p>
+      <p className="border-t border-ink/10 px-4 py-2 text-xs text-ink/55">Sold / left are counted per delivery (batch) from recorded sales (sales take the earliest-expiring batch first), including units moved between Store and Godown. Payment status is the invoice&rsquo;s; selling never marks it paid.</p>
     </section>
   );
 }
@@ -166,22 +166,22 @@ function Receipts({ q }: { q: URLSearchParams }) {
   const [open, setOpen] = useState<number | null>(null);
   return (
     <section className={CARD} aria-label="Payment receipts">
-      <div className="border-b border-[#17261F]/10 px-4 py-3">
+      <div className="border-b border-ink/10 px-4 py-3">
         <label className="relative block max-w-md"><span className="sr-only">Search receipts</span>
-          <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#17261F]/45" />
+          <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink/45" />
           <input value={term} onChange={e => setTerm(e.target.value)} placeholder="SPAY-00012, supplier, invoice or reference" className={`${SMALL_INPUT} w-full pl-9`} /></label>
       </div>
       {error && <ErrorBox message={error} />}
-      {!data ? <div className="p-4"><Skeleton rows={3} h="h-10" /></div> : data.length === 0 ? <p className="p-5 text-sm text-[#17261F]/60">No supplier payments recorded{search ? ' match' : ''}.</p> : (
-        <ul className="divide-y divide-[#17261F]/8">{data.map(r => (
-          <li key={r.id} className={`flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-sm ${r.voided ? 'text-[#17261F]/50' : ''}`}>
-            <Receipt size={16} aria-hidden className="text-[#17261F]/45" />
+      {!data ? <div className="p-4"><Skeleton rows={3} h="h-10" /></div> : data.length === 0 ? <p className="p-5 text-sm text-ink/60">No supplier payments recorded{search ? ' match' : ''}.</p> : (
+        <ul className="divide-y divide-ink/8">{data.map(r => (
+          <li key={r.id} className={`flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-sm ${r.voided ? 'text-ink/50' : ''}`}>
+            <Receipt size={16} aria-hidden className="text-ink/45" />
             <span className={`font-semibold ${r.voided ? 'line-through' : ''}`}>{r.receipt_number}</span>
             <span className="min-w-0 flex-1">{r.vendor} · {r.payment_date} · {r.method.toUpperCase()}{r.reference ? ` · ${r.reference}` : ''} · {r.allocations.map(a => a.invoice_number).join(', ')}
-              {r.voided && <b className="ml-2 text-[#9E2414]">voided</b>}</span>
+              {r.voided && <b className="ml-2 text-danger-strong">voided</b>}</span>
             <span className="font-semibold tabular-nums">{inr(r.amount)}</span>
-            <button onClick={() => setOpen(r.id)} className={`rounded-md border border-[#17261F]/20 px-2.5 py-1 text-xs font-semibold ${FOCUS}`}><Eye size={13} className="mr-1 inline" />View</button>
-            <button onClick={() => printReceipt(r)} className={`rounded-md border border-[#17261F]/20 px-2.5 py-1 text-xs font-semibold ${FOCUS}`}><Printer size={13} className="mr-1 inline" />Print</button>
+            <button onClick={() => setOpen(r.id)} className={`rounded-lg border border-ink/18 px-2.5 py-1 text-xs font-semibold ${FOCUS}`}><Eye size={13} className="mr-1 inline" />View</button>
+            <button onClick={() => printReceipt(r)} className={`rounded-lg border border-ink/18 px-2.5 py-1 text-xs font-semibold ${FOCUS}`}><Printer size={13} className="mr-1 inline" />Print</button>
           </li>))}</ul>
       )}
       {open && <ReceiptModal paymentId={open} onClose={() => setOpen(null)} />}
@@ -199,32 +199,32 @@ function Vouchers({ q }: { q: URLSearchParams }) {
   const { data, error } = useData<Voucher[]>(`/api/vouchers?${qs}`);
   return (
     <section className={CARD} aria-label="Vouchers">
-      <div className="flex flex-wrap items-center gap-2 border-b border-[#17261F]/10 px-4 py-3">
+      <div className="flex flex-wrap items-center gap-2 border-b border-ink/10 px-4 py-3">
         <select aria-label="Voucher type" value={type} onChange={e => setType(e.target.value)} className={SMALL_INPUT}>
           <option value="">All vouchers</option><option value="purchase">Purchase vouchers</option><option value="payment">Payment vouchers</option><option value="journal">Journal vouchers</option></select>
         <label className="relative min-w-[220px] flex-1"><span className="sr-only">Search vouchers</span>
-          <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#17261F]/45" />
+          <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink/45" />
           <input value={term} onChange={e => setTerm(e.target.value)} placeholder="Voucher no., supplier, invoice or narration" className={`${SMALL_INPUT} w-full pl-9`} /></label>
       </div>
       {error && <ErrorBox message={error} />}
-      {!data ? <div className="p-4"><Skeleton rows={3} h="h-10" /></div> : data.length === 0 ? <p className="p-5 text-sm text-[#17261F]/60">No vouchers match.</p> : (
+      {!data ? <div className="p-4"><Skeleton rows={3} h="h-10" /></div> : data.length === 0 ? <p className="p-5 text-sm text-ink/60">No vouchers match.</p> : (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[980px] text-sm">
-            <thead className="bg-[#F6F9F4] text-left text-xs uppercase tracking-wide text-[#17261F]/55"><tr><th className="px-4 py-2">Voucher</th><th className="px-3 py-2">Date</th>
+            <thead className="bg-mist text-left text-xs uppercase tracking-wide text-ink/55"><tr><th className="px-4 py-2">Voucher</th><th className="px-3 py-2">Date</th>
               <th className="px-3 py-2">Supplier · reference</th><th className="px-3 py-2">Debit</th><th className="px-3 py-2">Credit</th><th className="px-3 py-2 text-right">Amount</th>
               <th className="px-3 py-2">Narration</th><th className="px-3 py-2">Status</th></tr></thead>
-            <tbody className="divide-y divide-[#17261F]/8">{data.map(v => (
-              <tr key={v.voucher_number} className={v.status === 'reversed' ? 'text-[#17261F]/50' : ''}>
-                <td className="px-4 py-2"><p className="font-semibold">{v.voucher_number}</p><p className="text-xs text-[#17261F]/55">{v.type_label}{v.journal ? ` · ${v.journal}` : ''}</p></td>
-                <td className="px-3 py-2 tabular-nums">{v.date}</td><td className="px-3 py-2">{v.vendor ?? '—'}<p className="text-xs text-[#17261F]/55">{v.reference}</p></td>
+            <tbody className="divide-y divide-ink/8">{data.map(v => (
+              <tr key={v.voucher_number} className={v.status === 'reversed' ? 'text-ink/50' : ''}>
+                <td className="px-4 py-2"><p className="font-semibold">{v.voucher_number}</p><p className="text-xs text-ink/55">{v.type_label}{v.journal ? ` · ${v.journal}` : ''}</p></td>
+                <td className="px-3 py-2 tabular-nums">{v.date}</td><td className="px-3 py-2">{v.vendor ?? '—'}<p className="text-xs text-ink/55">{v.reference}</p></td>
                 <td className="px-3 py-2 text-xs">{v.debit}</td><td className="px-3 py-2 text-xs">{v.credit}</td>
                 <td className="px-3 py-2 text-right font-semibold tabular-nums">{inr(v.amount)}</td><td className="px-3 py-2 text-xs">{v.narration}{v.created_by ? ` · ${v.created_by}` : ''}</td>
-                <td className="px-3 py-2"><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${v.status === 'reversed' ? 'bg-[#FDECEA] text-[#9E2414]' : 'bg-[#E3F2E8] text-[#1F5A34]'}`}>{v.status === 'reversed' ? 'Reversed' : 'Posted'}</span></td>
+                <td className="px-3 py-2"><span className={`inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset ring-current/15 ${v.status === 'reversed' ? 'bg-danger-soft text-danger-strong' : 'bg-success-soft text-success-strong'}`}>{v.status === 'reversed' ? 'Reversed' : 'Posted'}</span></td>
               </tr>))}</tbody>
           </table>
         </div>
       )}
-      <p className="border-t border-[#17261F]/10 px-4 py-2 text-xs text-[#17261F]/55">Every voucher is a posted document with its journal entry; nothing here is edited or deleted. Corrections appear as reversals (cancelled invoices, voided payments, reversed journals).</p>
+      <p className="border-t border-ink/10 px-4 py-2 text-xs text-ink/55">Every voucher is a posted document with its journal entry; nothing here is edited or deleted. Corrections appear as reversals (cancelled invoices, voided payments, reversed journals).</p>
     </section>
   );
 }

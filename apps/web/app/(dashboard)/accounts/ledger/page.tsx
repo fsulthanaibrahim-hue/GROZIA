@@ -14,27 +14,28 @@ import { FOCUS, INPUT, Modal, PRIMARY_BTN, SECONDARY_BTN } from '@/components/bi
 import { CARD, ErrorBox, SMALL_INPUT, Skeleton } from '@/components/accounts-ui';
 import { Notice, useNotice } from '@/components/notice';
 
-type Tab = 'journal' | 'accounts' | 'periods' | 'history';
+type Tab = 'journal' | 'accounts' | 'periods' | 'history' | 'check';
 const money = (n: number) => (n ? inr(n) : '');
 
 /** Accounts > Ledger: the double-entry books. Every figure comes from posted journal entries (GET /api/ledger/...). */
 export default function LedgerPage() {
   const [tab, setTab] = useState<Tab>('journal');
   const { notice, show } = useNotice();
-  const tabs: [Tab, string][] = [['journal', 'Journal entries'], ['accounts', 'Chart of accounts'], ['periods', 'Periods'], ['history', 'Older records']];
+  const tabs: [Tab, string][] = [['journal', 'Journal entries'], ['accounts', 'Chart of accounts'], ['periods', 'Periods'], ['history', 'Older records'], ['check', 'Books vs records']];
   return (
     <div className="space-y-4">
       <Notice notice={notice} />
-      <div role="tablist" aria-label="Ledger" className="inline-flex flex-wrap rounded-lg border border-[#17261F]/15 bg-white p-1">
+      <div role="tablist" aria-label="Ledger" className="inline-flex max-w-full flex-wrap gap-0.5 rounded-xl border border-ink/8 bg-surface p-1 shadow-[var(--shadow-card)]">
         {tabs.map(([k, l]) => (
           <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
-            className={`rounded-md px-3 py-1.5 text-sm font-semibold ${FOCUS} ${tab === k ? 'bg-[#17261F] text-[#EAEFE7]' : 'text-[#17261F]/70 hover:bg-[#F6F9F4]'}`}>{l}</button>
+            className={`rounded-lg px-3.5 py-1.5 text-sm font-semibold transition ${FOCUS} ${tab === k ? 'bg-primary text-on-primary shadow-sm' : 'text-ink/65 hover:bg-mist hover:text-ink'}`}>{l}</button>
         ))}
       </div>
       {tab === 'journal' && <Journal show={show} />}
       {tab === 'accounts' && <Chart show={show} />}
       {tab === 'periods' && <Periods show={show} />}
       {tab === 'history' && <History show={show} />}
+      {tab === 'check' && <Reconciliation />}
     </div>
   );
 }
@@ -55,10 +56,10 @@ function Journal({ show }: { show: Show }) {
 
   return (
     <section className={CARD} aria-label="Journal entries">
-      <div className="flex flex-wrap items-center gap-2 border-b border-[#17261F]/10 px-4 py-3">
+      <div className="flex flex-wrap items-center gap-2 border-b border-ink/10 px-4 py-3">
         <label className="relative min-w-[220px] flex-1">
           <span className="sr-only">Search entries</span>
-          <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#17261F]/45" />
+          <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink/45" />
           <input value={term} onChange={e => setTerm(e.target.value)} placeholder="JE-000012 or description" className={`${SMALL_INPUT} w-full pl-9`} />
         </label>
         <label className="sr-only" htmlFor="je-source">Source</label>
@@ -70,43 +71,43 @@ function Journal({ show }: { show: Show }) {
       </div>
       {list.error && <ErrorBox message={list.error} />}
       {list.items === null ? <div className="p-4"><Skeleton rows={4} h="h-10" /></div> : list.items.length === 0 ? (
-        <p className="px-4 py-10 text-center text-sm text-[#17261F]/60">No journal entries{search || source ? ' match' : ' yet'}. Sales, refunds, expenses and cash entries are posted automatically.</p>
+        <p className="px-4 py-10 text-center text-sm text-ink/60">No journal entries{search || source ? ' match' : ' yet'}. Sales, refunds, expenses and cash entries are posted automatically.</p>
       ) : (
-        <ul className="divide-y divide-[#17261F]/8">
+        <ul className="divide-y divide-ink/8">
           {list.items.map(e => (
             <li key={e.id}>
               <button onClick={() => setOpen(open === e.id ? null : e.id)} aria-expanded={open === e.id}
-                className={`flex w-full flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-left hover:bg-[#F6F9F4] ${FOCUS}`}>
+                className={`flex w-full flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-left hover:bg-mist ${FOCUS}`}>
                 <span className="w-24 font-mono text-xs font-semibold">{e.ref}</span>
-                <span className="w-24 text-sm tabular-nums text-[#17261F]/70">{e.date}</span>
+                <span className="w-24 text-sm tabular-nums text-ink/70">{e.date}</span>
                 <span className="min-w-0 flex-1 text-sm">{e.description}
-                  {e.is_historical && <span className="ml-2 rounded bg-[#F1F1EF] px-1.5 py-0.5 text-[11px] font-semibold text-[#17261F]/60">older record</span>}
-                  {e.reverses && <span className="ml-2 rounded bg-[#FDECEA] px-1.5 py-0.5 text-[11px] font-semibold text-[#9E2414]">reverses {e.reverses}</span>}
-                  {e.reversed_by && <span className="ml-2 rounded bg-[#FDECEA] px-1.5 py-0.5 text-[11px] font-semibold text-[#9E2414]">reversed by {e.reversed_by}</span>}
+                  {e.is_historical && <span className="ml-2 rounded bg-mist px-1.5 py-0.5 text-[11px] font-semibold text-ink/60">older record</span>}
+                  {e.reverses && <span className="ml-2 rounded bg-danger-soft px-1.5 py-0.5 text-[11px] font-semibold text-danger-strong">reverses {e.reverses}</span>}
+                  {e.reversed_by && <span className="ml-2 rounded bg-danger-soft px-1.5 py-0.5 text-[11px] font-semibold text-danger-strong">reversed by {e.reversed_by}</span>}
                 </span>
-                <span className="text-xs text-[#17261F]/60">{SOURCE_LABEL[e.source_type] ?? e.source_type}</span>
+                <span className="text-xs text-ink/60">{SOURCE_LABEL[e.source_type] ?? e.source_type}</span>
                 <span className="w-28 text-right font-semibold tabular-nums">{inr(e.total)}</span>
               </button>
               {open === e.id && (
-                <div className="bg-[#FBFCFA] px-4 pb-4">
+                <div className="bg-mist px-4 pb-4">
                   <table className="w-full text-sm">
-                    <thead className="text-left text-xs uppercase tracking-wide text-[#17261F]/55">
+                    <thead className="text-left text-xs uppercase tracking-wide text-ink/55">
                       <tr><th className="py-1.5">Account</th><th className="py-1.5">Note</th><th className="py-1.5 text-right">Debit</th><th className="py-1.5 text-right">Credit</th></tr>
                     </thead>
                     <tbody>
                       {e.lines.map((l, i) => (
-                        <tr key={i} className="border-t border-[#17261F]/8">
-                          <td className={`py-1.5 ${l.credit ? 'pl-6' : ''}`}><span className="font-mono text-xs text-[#17261F]/55">{l.code}</span> {l.account}</td>
-                          <td className="py-1.5 text-xs text-[#17261F]/60">{l.description}</td>
+                        <tr key={i} className="border-t border-ink/8">
+                          <td className={`py-1.5 ${l.credit ? 'pl-6' : ''}`}><span className="font-mono text-xs text-ink/55">{l.code}</span> {l.account}</td>
+                          <td className="py-1.5 text-xs text-ink/60">{l.description}</td>
                           <td className="py-1.5 text-right tabular-nums">{money(l.debit)}</td>
                           <td className="py-1.5 text-right tabular-nums">{money(l.credit)}</td>
                         </tr>
                       ))}
-                      <tr className="border-t-2 border-[#17261F]/20 font-semibold"><td className="py-1.5" colSpan={2}>Total</td>
+                      <tr className="border-t-2 border-ink/20 font-semibold"><td className="py-1.5" colSpan={2}>Total</td>
                         <td className="py-1.5 text-right tabular-nums">{inr(e.total)}</td><td className="py-1.5 text-right tabular-nums">{inr(e.total)}</td></tr>
                     </tbody>
                   </table>
-                  <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-[#17261F]/60">
+                  <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-ink/60">
                     {e.posted_at && <span>Posted {dateTime(e.posted_at)}</span>}
                     {sourceLink(e) && <Link href={sourceLink(e)!} className="font-semibold underline">Open the {SOURCE_LABEL[e.source_type]?.toLowerCase()} records</Link>}
                     {canWrite && e.source_type === 'manual' && !e.reverses && !e.reversed_by && (
@@ -174,7 +175,7 @@ function ManualEntry({ onClose, onSaved }: { onClose: () => void; onSaved: (e: J
           <label className="text-sm font-semibold">Description<input value={description} maxLength={300} onChange={e => setDescription(e.target.value)} placeholder="For example: opening stock value" className={`${INPUT} mt-1`} /></label>
         </div>
         <table className="w-full text-sm">
-          <thead className="text-left text-xs uppercase tracking-wide text-[#17261F]/55"><tr><th className="py-1">Account</th><th className="py-1">Note</th><th className="py-1 text-right">Debit ₹</th><th className="py-1 text-right">Credit ₹</th><th /></tr></thead>
+          <thead className="text-left text-xs uppercase tracking-wide text-ink/55"><tr><th className="py-1">Account</th><th className="py-1">Note</th><th className="py-1 text-right">Debit ₹</th><th className="py-1 text-right">Credit ₹</th><th /></tr></thead>
           <tbody>
             {lines.map((l, i) => (
               <tr key={i}>
@@ -184,21 +185,21 @@ function ManualEntry({ onClose, onSaved }: { onClose: () => void; onSaved: (e: J
                 <td className="py-1 pr-2"><input aria-label={`Note, line ${i + 1}`} value={l.description} maxLength={300} onChange={e => set(i, 'description', e.target.value)} className={`${SMALL_INPUT} w-full`} /></td>
                 <td className="py-1 pr-2"><input aria-label={`Debit, line ${i + 1}`} inputMode="decimal" value={l.debit} onChange={e => set(i, 'debit', e.target.value)} className={`${SMALL_INPUT} w-28 text-right tabular-nums`} /></td>
                 <td className="py-1 pr-2"><input aria-label={`Credit, line ${i + 1}`} inputMode="decimal" value={l.credit} onChange={e => set(i, 'credit', e.target.value)} className={`${SMALL_INPUT} w-28 text-right tabular-nums`} /></td>
-                <td className="py-1">{lines.length > 2 && <button aria-label={`Remove line ${i + 1}`} onClick={() => setLines(ls => ls.filter((_, j) => j !== i))} className={`rounded p-1.5 text-[#B42318] hover:bg-[#FDECEA] ${FOCUS}`}><Trash2 size={14} /></button>}</td>
+                <td className="py-1">{lines.length > 2 && <button aria-label={`Remove line ${i + 1}`} onClick={() => setLines(ls => ls.filter((_, j) => j !== i))} className={`rounded p-1.5 text-danger-strong hover:bg-danger-soft ${FOCUS}`}><Trash2 size={14} /></button>}</td>
               </tr>
             ))}
-            <tr className="border-t border-[#17261F]/15 font-semibold">
+            <tr className="border-t border-ink/15 font-semibold">
               <td className="py-2"><button onClick={() => setLines(ls => [...ls, { account_id: '', debit: '', credit: '', description: '' }])} className={`${SECONDARY_BTN} px-2.5 py-1 text-xs`}><Plus size={13} /> Line</button></td>
               <td className="py-2 text-right text-xs">Totals</td>
               <td className="py-2 pr-2 text-right tabular-nums">{inr(dr / 100)}</td><td className="py-2 pr-2 text-right tabular-nums">{inr(cr / 100)}</td><td />
             </tr>
           </tbody>
         </table>
-        <p className={`text-sm font-semibold ${dr === cr && dr > 0 ? 'text-[#1F5A34]' : 'text-[#9E2414]'}`} role="status">
+        <p className={`text-sm font-semibold ${dr === cr && dr > 0 ? 'text-success-strong' : 'text-danger-strong'}`} role="status">
           {dr === cr && dr > 0 ? 'Balanced: debits equal credits.' : `Difference: ${inr(Math.abs(dr - cr) / 100)}. An entry is posted only when it balances.`}
         </p>
-        <p className="text-xs text-[#17261F]/60">A posted entry is never edited: if it is wrong, reverse it and post a corrected one.</p>
-        {error && <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>}
+        <p className="text-xs text-ink/60">A posted entry is never edited: if it is wrong, reverse it and post a corrected one.</p>
+        {error && <p role="alert" className="rounded-xl border border-danger/20 bg-danger-soft px-3.5 py-2.5 text-sm text-danger-ink">{error}</p>}
       </div>
     </Modal>
   );
@@ -223,7 +224,7 @@ function ReverseModal({ e, onClose, onSaved }: { e: JournalEntry; onClose: () =>
       <div className="space-y-3 px-6 py-5">
         <p className="text-sm">A mirror entry dated today cancels {e.ref} ({inr(e.total)}). Both stay in the books.</p>
         <label className="block text-sm font-semibold">Reason<input value={reason} maxLength={300} onChange={x => setReason(x.target.value)} className={`${INPUT} mt-1`} /></label>
-        {error && <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>}
+        {error && <p role="alert" className="rounded-xl border border-danger/20 bg-danger-soft px-3.5 py-2.5 text-sm text-danger-ink">{error}</p>}
       </div>
     </Modal>
   );
@@ -241,20 +242,20 @@ function Chart({ show }: { show: Show }) {
   if (!rows) return <Skeleton rows={6} h="h-8" />;
   return (
     <section className={CARD} aria-label="Chart of accounts">
-      <div className="flex items-center justify-between border-b border-[#17261F]/10 px-4 py-3">
-        <p className="text-sm text-[#17261F]/65">Balances are in each account&rsquo;s normal direction, from posted entries up to today.</p>
+      <div className="flex items-center justify-between border-b border-ink/10 px-4 py-3">
+        <p className="text-sm text-ink/65">Balances are in each account&rsquo;s normal direction, from posted entries up to today.</p>
         {canWrite && <button onClick={() => setAdding(true)} className={`${SECONDARY_BTN} py-2 text-sm`}><Plus size={16} /> Add account</button>}
       </div>
       <table className="w-full text-sm">
-        <thead className="bg-[#F6F9F4] text-left text-xs uppercase tracking-wide text-[#17261F]/55"><tr><th className="px-4 py-2">Code</th><th className="px-4 py-2">Account</th><th className="px-4 py-2">Type</th><th className="px-4 py-2 text-right">Balance</th></tr></thead>
-        <tbody className="divide-y divide-[#17261F]/8">
+        <thead className="bg-mist text-left text-xs uppercase tracking-wide text-ink/55"><tr><th className="px-4 py-2">Code</th><th className="px-4 py-2">Account</th><th className="px-4 py-2">Type</th><th className="px-4 py-2 text-right">Balance</th></tr></thead>
+        <tbody className="divide-y divide-ink/8">
           {rows.map(a => (
-            <tr key={a.id} className={a.is_group ? 'bg-[#FBFCFA] font-semibold' : ''}>
+            <tr key={a.id} className={a.is_group ? 'bg-mist font-semibold' : ''}>
               <td className="px-4 py-2 font-mono text-xs">{a.code}</td>
-              <td className={`px-4 py-2 ${a.is_group ? '' : 'pl-8'}`}>{a.name}{!a.is_active && <span className="ml-2 text-xs text-[#9E2414]">inactive</span>}
-                {a.system && !a.is_group && <span className="ml-2 text-[11px] text-[#17261F]/45">automatic</span>}</td>
-              <td className="px-4 py-2 text-[#17261F]/65">{a.type_label}</td>
-              <td className={`px-4 py-2 text-right tabular-nums ${a.balance && a.balance < 0 ? 'text-[#9E2414]' : ''}`}>{a.balance === null ? '' : inr(a.balance)}</td>
+              <td className={`px-4 py-2 ${a.is_group ? '' : 'pl-8'}`}>{a.name}{!a.is_active && <span className="ml-2 text-xs text-danger-strong">inactive</span>}
+                {a.system && !a.is_group && <span className="ml-2 text-[11px] text-ink/45">automatic</span>}</td>
+              <td className="px-4 py-2 text-ink/65">{a.type_label}</td>
+              <td className={`px-4 py-2 text-right tabular-nums ${a.balance && a.balance < 0 ? 'text-danger-strong' : ''}`}>{a.balance === null ? '' : inr(a.balance)}</td>
             </tr>
           ))}
         </tbody>
@@ -282,7 +283,7 @@ function AddAccount({ groups, onClose, onSaved }: { groups: LedgerAccount[]; onC
           {groups.map(g => <option key={g.code} value={g.code}>{g.code} {g.name}</option>)}</select></label>
         <label className="block text-sm font-semibold">Code (4–6 digits)<input value={code} onChange={e => setCode(e.target.value.replace(/\D/g, ''))} maxLength={6} className={`${INPUT} mt-1`} /></label>
         <label className="block text-sm font-semibold">Name<input value={name} maxLength={80} onChange={e => setName(e.target.value)} className={`${INPUT} mt-1`} /></label>
-        {error && <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>}
+        {error && <p role="alert" className="rounded-xl border border-danger/20 bg-danger-soft px-3.5 py-2.5 text-sm text-danger-ink">{error}</p>}
       </div>
     </Modal>
   );
@@ -301,13 +302,13 @@ function Periods({ show }: { show: Show }) {
   if (!rows) return <Skeleton rows={4} h="h-8" />;
   return (
     <section className={CARD} aria-label="Accounting periods">
-      <p className="border-b border-[#17261F]/10 px-4 py-3 text-sm text-[#17261F]/65">A closed month accepts no new entries (sales are always posted on today&rsquo;s date). Only the Owner closes or reopens a month, and only after it has ended.</p>
-      <ul className="divide-y divide-[#17261F]/8">
+      <p className="border-b border-ink/10 px-4 py-3 text-sm text-ink/65">A closed month accepts no new entries (sales are always posted on today&rsquo;s date). Only the Owner closes or reopens a month, and only after it has ended.</p>
+      <ul className="divide-y divide-ink/8">
         {rows.map(p => (
           <li key={p.period} className="flex items-center gap-4 px-4 py-2.5 text-sm">
             <span className="w-20 font-semibold tabular-nums">{p.period}</span>
-            <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${p.status === 'closed' ? 'bg-[#F1F1EF] text-[#17261F]/70' : 'bg-[#E3F2E8] text-[#1F5A34]'}`}>{p.status === 'closed' ? 'Closed' : p.current ? 'Open (current)' : 'Open'}</span>
-            <span className="flex-1 text-xs text-[#17261F]/60">{p.entries} entries</span>
+            <span className={`inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset ring-current/15 ${p.status === 'closed' ? 'bg-mist text-ink/70' : 'bg-success-soft text-success-strong'}`}>{p.status === 'closed' ? 'Closed' : p.current ? 'Open (current)' : 'Open'}</span>
+            <span className="flex-1 text-xs text-ink/60">{p.entries} entries</span>
             {me?.role === 'Owner' && !p.current && (p.status === 'closed'
               ? <button onClick={() => act(p.period, 'reopen')} className={`${SECONDARY_BTN} px-2.5 py-1 text-xs`}><LockOpen size={13} /> Reopen</button>
               : <button onClick={() => act(p.period, 'close')} className={`${SECONDARY_BTN} px-2.5 py-1 text-xs`}><Lock size={13} /> Close</button>)}
@@ -342,22 +343,22 @@ function History({ show }: { show: Show }) {
     expense_voids: 'Expense voids', cash_movements: 'Cash entries', cash_voids: 'Cash entry voids', goods_received: 'Goods received with a cost' };
   return (
     <section className={`${CARD} space-y-4 p-5`} aria-label="Older records">
-      <p className="text-sm text-[#17261F]/75">Records saved before the ledger existed have no journal entries yet, so the statements leave them out. Each would be posted from its own record (dated on its own date and marked &ldquo;older record&rdquo;); nothing is estimated. This is a preview: nothing has been saved.</p>
-      {p.entries === 0 ? <p className="rounded-lg bg-[#E3F2E8] px-4 py-3 text-sm font-semibold text-[#1F5A34]">Every record is in the ledger.</p> : (
+      <p className="text-sm text-ink/75">Records saved before the ledger existed have no journal entries yet, so the statements leave them out. Each would be posted from its own record (dated on its own date and marked &ldquo;older record&rdquo;); nothing is estimated. This is a preview: nothing has been saved.</p>
+      {p.entries === 0 ? <p className="rounded-lg bg-success-soft px-4 py-3 text-sm font-semibold text-success-strong">Every record is in the ledger.</p> : (
         <table className="w-full max-w-lg text-sm">
-          <thead className="text-left text-xs uppercase tracking-wide text-[#17261F]/55"><tr><th className="py-1">Records</th><th className="py-1 text-right">Count</th><th className="py-1 text-right">Entries</th></tr></thead>
+          <thead className="text-left text-xs uppercase tracking-wide text-ink/55"><tr><th className="py-1">Records</th><th className="py-1 text-right">Count</th><th className="py-1 text-right">Entries</th></tr></thead>
           <tbody>{Object.entries(p.stats).filter(([, v]) => v.records).map(([k, v]) => (
-            <tr key={k} className="border-t border-[#17261F]/8"><td className="py-1.5">{labels[k] ?? k}</td><td className="py-1.5 text-right tabular-nums">{v.records}</td><td className="py-1.5 text-right tabular-nums">{v.entries}</td></tr>))}
+            <tr key={k} className="border-t border-ink/8"><td className="py-1.5">{labels[k] ?? k}</td><td className="py-1.5 text-right tabular-nums">{v.records}</td><td className="py-1.5 text-right tabular-nums">{v.entries}</td></tr>))}
           </tbody>
         </table>
       )}
       <p className="text-sm">Trial balance after posting: debit {inr(p.trial_balance_after.total_debit)} · credit {inr(p.trial_balance_after.total_credit)} ·{' '}
-        <b className={p.trial_balance_after.balanced ? 'text-[#1F5A34]' : 'text-[#9E2414]'}>{p.trial_balance_after.balanced ? 'balanced' : 'NOT balanced'}</b></p>
-      {p.bill_lines_without_cost > 0 && <p className="text-sm text-[#8A5A00]">{p.bill_lines_without_cost} sold line(s) have no purchase cost recorded: their cost of goods is not posted (never guessed).</p>}
-      {p.problems.length > 0 && <ul className="list-disc pl-5 text-sm text-[#9E2414]">{p.problems.map(x => <li key={x}>{x}</li>)}</ul>}
+        <b className={p.trial_balance_after.balanced ? 'text-success-strong' : 'text-danger-strong'}>{p.trial_balance_after.balanced ? 'balanced' : 'NOT balanced'}</b></p>
+      {p.bill_lines_without_cost > 0 && <p className="text-sm text-warn-strong">{p.bill_lines_without_cost} sold line(s) have no purchase cost recorded: their cost of goods is not posted (never guessed).</p>}
+      {p.problems.length > 0 && <ul className="list-disc pl-5 text-sm text-danger-strong">{p.problems.map(x => <li key={x}>{x}</li>)}</ul>}
       {p.entries > 0 && (p.can_post
         ? <button onClick={() => setConfirm(true)} className={PRIMARY_BTN}>Post {p.entries} entries</button>
-        : <p className="text-sm text-[#17261F]/65">Only the Owner can post these entries.</p>)}
+        : <p className="text-sm text-ink/65">Only the Owner can post these entries.</p>)}
       {confirm && (
         <Modal title="Post the older records?" onClose={() => !busy && setConfirm(false)} footer={<>
           <button onClick={() => setConfirm(false)} disabled={busy} className={`flex-1 ${SECONDARY_BTN}`}>Cancel</button>
@@ -365,6 +366,46 @@ function History({ show }: { show: Show }) {
           <p className="px-6 py-5 text-sm">{p.entries} journal entries will be posted from their records. Posted entries are permanent (corrected only by reversal). Each record is posted once: running this again adds nothing.</p>
         </Modal>
       )}
+    </section>
+  );
+}
+
+type RecSection = { key: string; title: string; records: number; ledger: number; difference: number; matches: boolean; unexplained: number; note: string;
+  explained: { label: string; amount: number; action: string }[] };
+type Rec = { sections: RecSection[]; stock: { checked: number; problems: string[] }; all_match: boolean; cash_in_hand_ledger: number; cash_note: string };
+
+/** Each ledger balance next to the same figure from the business records (GET /api/ledger/reconciliation), with what
+ *  explains any difference. Read only: nothing is adjusted to make the figures agree. */
+function Reconciliation() {
+  const [r, setR] = useState<Rec | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => { getJSON<Rec>('/api/ledger/reconciliation').then(x => x && setR(x)).catch(e => setError(e.message)); }, []);
+  if (error) return <ErrorBox message={error} />;
+  if (!r) return <Skeleton rows={4} h="h-10" />;
+  const action: Record<string, string> = { post_history: 'Post them on the “Older records” tab (Owner).', record_costs: 'Record the batch costs in Inventory > Batches.' };
+  return (
+    <section className={`${CARD} space-y-4 p-5`} aria-label="Books vs records">
+      <p className="text-sm text-ink/75">Each figure the pages show, worked out from the business records, next to the same balance in the ledger. A difference is never adjusted away: the reason is listed from the records themselves.</p>
+      <div className="overflow-x-auto"><table className="w-full text-sm">
+        <thead className="text-left text-xs uppercase tracking-wide text-ink/55"><tr>
+          <th className="py-1.5">Figure</th><th className="py-1.5 text-right">From the records</th><th className="py-1.5 text-right">In the ledger</th><th className="py-1.5 text-right">Difference</th><th className="py-1.5 pl-4">Why</th></tr></thead>
+        <tbody>{r.sections.map(s => (
+          <tr key={s.key} className="border-t border-ink/8 align-top" data-testid={`rec-${s.key}`}>
+            <td className="py-2 font-semibold">{s.title}</td>
+            <td className="py-2 text-right tabular-nums">{inr(s.records)}</td>
+            <td className="py-2 text-right tabular-nums">{inr(s.ledger)}</td>
+            <td className={`py-2 text-right font-semibold tabular-nums ${s.matches ? 'text-success-strong' : s.unexplained ? 'text-danger-strong' : 'text-warn-strong'}`}>{s.matches ? 'Matches' : inr(s.difference)}</td>
+            <td className="py-2 pl-4 text-xs text-ink/75">
+              {s.explained.map(x => <p key={x.label}>{inr(x.amount)}: {x.label} {action[x.action] ?? ''}</p>)}
+              {!s.matches && s.unexplained !== 0 && <p className="font-semibold text-danger-strong">{inr(s.unexplained)} not explained by the records: please report this.</p>}
+              {s.note && <p className="text-warn-strong">{s.note}</p>}
+            </td>
+          </tr>))}</tbody>
+      </table></div>
+      <p className="text-sm">Stock quantities: {r.stock.checked} product locations checked against their movement history:{' '}
+        {r.stock.problems.length === 0 ? <b className="text-success-strong">all agree</b> : <b className="text-danger-strong">{r.stock.problems.length} problem(s)</b>}</p>
+      {r.stock.problems.length > 0 && <ul className="list-disc pl-5 text-sm text-danger-strong">{r.stock.problems.map(x => <li key={x}>{x}</li>)}</ul>}
+      {r.cash_note && <p className="text-sm text-warn-strong">Cash in hand in the ledger: {inr(r.cash_in_hand_ledger)}. {r.cash_note}</p>}
     </section>
   );
 }

@@ -9,6 +9,8 @@ export type Product = {
   reorder_level?: number | null;
   stock_status?: 'ok' | 'low' | 'out' | 'not_recorded';
   godown_quantity?: number;  // units in the Godown (kept apart from stock_quantity, the Store shelf)
+  product_ref?: string;  // GRZ-PROD-00012, the product code shown in Inventory (POS search finds it)
+  godown_available?: boolean;  // POS: the Godown holds more (never sold from there: a transfer to the Store is requested)
 };
 
 /** One part of how a bill was paid (a split bill has several). Recorded as the cashier confirmed it at the till. */
@@ -35,14 +37,16 @@ export type Bill = {
   bill_number: string;
   created_at: string;
   cashier: string;
-  payment_method: 'cash' | 'card' | 'upi' | 'split';
+  payment_method: 'cash' | 'card' | 'upi' | 'split' | 'credit';
   payment_status: string; // 'paid' | 'cancelled' (cancelled on the day it was made: not a sale, stock put back)
   payments?: BillPayment[];
   shift_id?: number | null;
   discount_approved_by?: string | null;
   cancellation?: { at: string; by: string | null; reason: string } | null;
-  amount_paid?: number;  // collected for this bill (a confirmed payment covers the whole bill)
-  balance_due?: number;  // still owed
+  amount_paid?: number;  // collected for this bill: at the till plus receipts towards the part on account
+  balance_due?: number;  // still owed on account
+  credit_amount?: number; // put on the customer's account at the till
+  due_date?: string | null;
   amount_tendered: number | null;
   change_due: number | null;
   payment_reference: string | null;
@@ -51,7 +55,11 @@ export type Bill = {
   discount_total: number;
   total: number;
   item_count: number;
-  customer: { id: number; name: string; phone: string | null; email?: string | null } | null;
+  customer: {
+    id: number; name: string; phone: string | null; email?: string | null;
+    address?: string | null; city?: string | null; state?: string | null; country?: string | null; postal_code?: string | null;
+    address_line?: string | null; // "street, city, state PIN, country" (null when no address is recorded)
+  } | null;
   items: BillItem[];
   tax: { inclusive: boolean; rows: TaxRow[]; total_tax: number; items_without_rate: number };
 };
@@ -78,7 +86,22 @@ export type CustomerSummary = {
   id: number;
   name: string;
   phone: string | null;
+  // contact details (the same record as the Customers page; null when not recorded)
+  email?: string | null;
+  address?: string | null;
+  city?: string | null;
+  state?: string | null;
+  country?: string | null;
+  postal_code?: string | null;
+  date_of_birth?: string | null;
+  notes?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
   credit_limit: number;
+  credit_days?: number;
+  outstanding?: number;       // owed on account (credit customers)
+  overdue?: number;
+  available_credit?: number;  // what may still go on account
   member_since: string | null;
   visits: number;
   total_spent: number;
@@ -86,12 +109,17 @@ export type CustomerSummary = {
   first_visit: string | null;
 };
 
-export const PAYMENT_LABEL: Record<Bill['payment_method'], string> = { cash: 'Cash', card: 'Card', upi: 'UPI', split: 'Split' };
+export const PAYMENT_LABEL: Record<Bill['payment_method'], string> = { cash: 'Cash', card: 'Card', upi: 'UPI', split: 'Split', credit: 'On account' };
 
 /** "Cash ₹300 + UPI ₹120" for a split bill, else the method's name. */
-export function paymentSummary(bill: Pick<Bill, 'payment_method' | 'payments'>): string {
-  if (bill.payment_method !== 'split' || !bill.payments?.length) return PAYMENT_LABEL[bill.payment_method];
-  return bill.payments.map(p => `${PAYMENT_LABEL[p.method]} ${inr(p.amount)}`).join(' + ');
+export function paymentSummary(bill: Pick<Bill, 'payment_method' | 'payments' | 'credit_amount'>): string {
+  const credit = bill.credit_amount ?? 0;
+  const onAccount = credit > 0 && bill.payment_method !== 'credit' ? ` + On account ${inr(credit)}` : '';
+  if (bill.payment_method !== 'split' || !bill.payments?.length) {
+    if (onAccount && bill.payments?.length) return `${PAYMENT_LABEL[bill.payments[0].method]} ${inr(bill.payments[0].amount)}${onAccount}`;
+    return PAYMENT_LABEL[bill.payment_method] + onAccount;
+  }
+  return bill.payments.map(p => `${PAYMENT_LABEL[p.method]} ${inr(p.amount)}`).join(' + ') + onAccount;
 }
 
 const inrFmt = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 2 });

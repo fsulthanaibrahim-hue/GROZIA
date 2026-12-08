@@ -4,10 +4,10 @@ import { useRef } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { pageRange, pageRangeCompact } from '@/lib/pagination';
 
-const RING = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#17261F]';
+const RING = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink';
 const NUM = `inline-flex h-9 min-w-9 items-center justify-center rounded-lg px-2 text-sm font-semibold tabular-nums transition-colors duration-150 ${RING}`;
-const STEP = `inline-flex h-9 items-center gap-1 rounded-lg border border-[#17261F]/15 bg-white px-2.5 text-sm font-semibold text-[#17261F] transition-colors duration-150 ${RING}
-  hover:border-[#17261F]/30 hover:bg-[#F6F9F4] disabled:cursor-not-allowed disabled:border-[#17261F]/8 disabled:bg-transparent disabled:text-[#17261F]/30`;
+const STEP = `inline-flex h-9 items-center gap-1 rounded-lg border border-ink/15 bg-surface px-2.5 text-sm font-semibold text-ink transition-colors duration-150 ${RING}
+  hover:border-ink/30 hover:bg-mist disabled:cursor-not-allowed disabled:border-ink/8 disabled:bg-transparent disabled:text-ink/30`;
 
 /**
  * GROZIA pagination: one compact footer under every list.
@@ -46,13 +46,13 @@ export function Pagination({ page, pages, onPage, busy = false, label = 'Pages',
   };
 
   const numbers = (range: (number | 'gap')[]) => range.map((n, i) => n === 'gap' ? (
-    <li key={`gap-${i}`} aria-hidden="true" className="w-6 text-center text-sm text-[#17261F]/40">…</li>
+    <li key={`gap-${i}`} aria-hidden="true" className="w-6 text-center text-sm text-ink/40">…</li>
   ) : (
     <li key={n}>
       <button onClick={() => go(n)} aria-label={`Page ${n}`} aria-current={n === page ? 'page' : undefined}
         className={`${NUM} ${n === page
-          ? `bg-[#17261F] text-[#EAEFE7] ${busy ? 'animate-pulse' : ''}`
-          : 'text-[#17261F]/65 hover:bg-[#17261F]/[0.06] hover:text-[#17261F]'}`}>
+          ? `bg-primary text-on-primary ${busy ? 'animate-pulse' : ''}`
+          : 'text-ink/65 hover:bg-ink/[0.06] hover:text-ink'}`}>
         {n}
       </button>
     </li>

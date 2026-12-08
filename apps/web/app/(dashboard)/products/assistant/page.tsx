@@ -32,7 +32,7 @@ type Summary = {
 const OFFLINE_NOTE = 'AI chat is temporarily unavailable. You can still view your inventory information.';
 const TH = 'px-4 py-2.5 font-medium';
 const TD = 'px-4 py-3';
-const TR = 'border-b border-[#17261F]/8 align-top last:border-b-0';
+const TR = 'border-b border-ink/8 align-top last:border-b-0';
 
 export default function InventoryAssistantPage() {
   const user = useCurrentUser();
@@ -57,7 +57,7 @@ export default function InventoryAssistantPage() {
   if (user && !allowed) {
     return (
       <Shell>
-        <p className={`${CARD} px-5 py-8 text-center text-[#17261F]/70`}>The AI Inventory Assistant is available to the Owner and Store Manager.</p>
+        <p className={`${CARD} px-5 py-8 text-center text-ink/70`}>The AI Inventory Assistant is available to the Owner and Store Manager.</p>
       </Shell>
     );
   }
@@ -91,9 +91,9 @@ export default function InventoryAssistantPage() {
 function Shell({ children }: { children: React.ReactNode }) {
   const user = useCurrentUser();
   return (
-    <div className="min-h-full bg-[#EAEFE7] px-4 py-8 text-[#17261F] sm:px-8 sm:py-12" style={{ fontFamily: "'Figtree', system-ui, sans-serif" }}>
+    <div className="min-h-full bg-canvas px-4 pb-12 pt-6 text-ink sm:px-6 lg:px-8 lg:pt-8" style={{ fontFamily: "'Figtree', system-ui, sans-serif" }}>
       <div className="mx-auto max-w-6xl">
-        <InventoryTabs showAssistant={!!user && user.role !== 'Cashier'} />
+        <InventoryTabs showAssistant={!!user && user.role !== 'Cashier'} role={user?.role} />
         {children}
       </div>
     </div>
@@ -103,26 +103,26 @@ function Shell({ children }: { children: React.ReactNode }) {
 function Section({ id, title, children }: { id: string; title: string; children: React.ReactNode }) {
   return (
     <section aria-labelledby={id} className={CARD}>
-      <h2 id={id} className="font-display border-b border-[#17261F]/10 px-5 py-3.5 text-lg font-semibold">{title}</h2>
+      <h2 id={id} className="font-display border-b border-ink/10 px-5 py-3.5 text-lg font-semibold">{title}</h2>
       {children}
     </section>
   );
 }
 
 function Empty({ children }: { children: React.ReactNode }) {
-  return <p className="px-5 py-6 text-sm text-[#17261F]/65">{children}</p>;
+  return <p className="px-5 py-6 text-sm text-ink/65">{children}</p>;
 }
 
 function More({ shown, total, href, what }: { shown: number; total: number; href: string; what: string }) {
   if (total <= shown) return null;
-  return <p className="border-t border-[#17261F]/10 px-5 py-2.5 text-xs text-[#17261F]/60">Showing {shown} of {total}. <Link href={href} className="font-semibold underline underline-offset-2">See all {what}</Link></p>;
+  return <p className="border-t border-ink/10 px-5 py-2.5 text-xs text-ink/60">Showing {shown} of {total}. <Link href={href} className="font-semibold underline underline-offset-2">See all {what}</Link></p>;
 }
 
 function Table({ head, children }: { head: string[]; children: React.ReactNode }) {
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-left text-sm">
-        <thead><tr className="border-b border-[#17261F]/10 text-xs text-[#17261F]/60">{head.map(h => <th key={h} scope="col" className={TH}>{h}</th>)}</tr></thead>
+        <thead><tr className="border-b border-ink/10 text-xs text-ink/60">{head.map(h => <th key={h} scope="col" className={TH}>{h}</th>)}</tr></thead>
         <tbody>{children}</tbody>
       </table>
     </div>
@@ -183,14 +183,14 @@ function Reorder({ r }: { r: Summary['reorder'] }) {
               <td className={`${TD} font-semibold`}>{i.product}</td>
               <td className={`${TD} tabular-nums`}>{count(i.stock, i.unit)}</td>
               <td className={`${TD} font-semibold tabular-nums`}>{qty(i.suggested_quantity, i.unit)}</td>
-              <td className={`${TD} text-[#17261F]/75`}>{i.reason}</td>
+              <td className={`${TD} text-ink/75`}>{i.reason}</td>
             </tr>
           ))}
         </Table>
       )}
       {r.message && <Empty>{r.message}</Empty>}
       {!r.message && r.not_enough_history.length > 0 && (
-        <p className="border-t border-[#17261F]/10 px-5 py-2.5 text-xs text-[#17261F]/60">
+        <p className="border-t border-ink/10 px-5 py-2.5 text-xs text-ink/60">
           Not enough sales history yet for: {r.not_enough_history.join(', ')}.
         </p>
       )}
@@ -207,11 +207,11 @@ function ExpiryInfo({ e }: { e: Summary['expiry'] }) {
   ];
   return (
     <Section id="expiry-h" title="Expiry Information">
-      <div className="divide-y divide-[#17261F]/10">
+      <div className="divide-y divide-ink/10">
         {groups.map(([title, rows, total, none]) => (
           <div key={title}>
-            <h3 className="px-5 pt-3.5 text-sm font-semibold">{title} <span className="font-normal text-[#17261F]/55">({total})</span></h3>
-            {rows.length === 0 ? <p className="px-5 pb-3.5 pt-1 text-sm text-[#17261F]/60">{none}</p> : (
+            <h3 className="px-5 pt-3.5 text-sm font-semibold">{title} <span className="font-normal text-ink/55">({total})</span></h3>
+            {rows.length === 0 ? <p className="px-5 pb-3.5 pt-1 text-sm text-ink/60">{none}</p> : (
               <>
                 <Table head={['Product', 'Batch', 'Expiry Date', 'Quantity Left']}>
                   {rows.map(b => (
@@ -219,7 +219,7 @@ function ExpiryInfo({ e }: { e: Summary['expiry'] }) {
                       <td className={`${TD} font-semibold`}>{b.product}</td>
                       <td className={TD}>{b.batch_number}</td>
                       <td className={`${TD} whitespace-nowrap tabular-nums`}>{shortDate(b.expires_on)}
-                        <span className="ml-1.5 text-xs text-[#17261F]/55">{b.days < 0 ? `${-b.days} day${b.days === -1 ? '' : 's'} ago` : b.days === 0 ? 'today' : `in ${b.days} day${b.days === 1 ? '' : 's'}`}</span>
+                        <span className="ml-1.5 text-xs text-ink/55">{b.days < 0 ? `${-b.days} day${b.days === -1 ? '' : 's'} ago` : b.days === 0 ? 'today' : `in ${b.days} day${b.days === 1 ? '' : 's'}`}</span>
                       </td>
                       <td className={`${TD} tabular-nums`}>{qty(b.units, b.unit)}</td>
                     </tr>

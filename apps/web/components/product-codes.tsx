@@ -6,7 +6,7 @@ import { Ban, CheckCircle2, Download, History, Pencil, Power, Printer, ScanLine 
 import { send } from '@/lib/accounts';
 import { dateTime, getJSON, inr } from '@/lib/billing';
 import { BatchInfo, CodeCheck, CodeDetail, ProductCode, barcodeHint, checkCode, kindLabel, kindWord } from '@/lib/codes';
-import { shortDate, todayIST } from '@/lib/inventory';
+import { COST_FORMAT, COST_REQUIRED, shortDate, todayIST } from '@/lib/inventory';
 import { actionLabel } from '@/lib/staff';
 import { qty as unitQty } from '@/lib/units';
 import { FOCUS, INPUT, Modal, PRIMARY_BTN, SECONDARY_BTN } from '@/components/billing';
@@ -17,7 +17,7 @@ import { ErrorBox, Skeleton } from '@/components/accounts-ui';
 type BatchChoice = 'none' | 'existing' | 'new';
 
 const radioCls = (on: boolean) =>
-  `flex cursor-pointer flex-col rounded-lg border px-3 py-2 text-sm has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[#F2B705] ${on ? 'border-[#17261F] bg-[#F6F9F4]' : 'border-[#17261F]/20'}`;
+  `flex cursor-pointer flex-col rounded-lg border px-3 py-2 text-sm has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent ${on ? 'border-ink bg-mist' : 'border-ink/20'}`;
 
 /** Download buttons for one code (SVG and PNG). */
 export function DownloadButtons({ code, small }: { code: ProductCode; small?: boolean }) {
@@ -28,7 +28,7 @@ export function DownloadButtons({ code, small }: { code: ProductCode; small?: bo
     <>
       <button type="button" onClick={() => go('png')} className={cls} title="Download as PNG image"><Download size={small ? 13 : 16} /> PNG</button>
       <button type="button" onClick={() => go('svg')} className={cls} title="Download as SVG (sharp at any size)"><Download size={small ? 13 : 16} /> SVG</button>
-      {error && <span role="alert" className="text-xs text-[#9E2414]">{error}</span>}
+      {error && <span role="alert" className="text-xs text-danger-strong">{error}</span>}
     </>
   );
 }
@@ -44,13 +44,13 @@ export function CodeClashNotice({ clash, code, kind, productName, addHref }: {
   const adding = kindWord(kind);
   if (clash.same_product) {
     return (
-      <p role="alert" className="mt-1 rounded-md bg-[#FFF6DD] px-3 py-2 text-sm text-[#6B4E00]">
+      <p role="alert" className="mt-1 rounded-md bg-warn-soft px-3 py-2 text-sm text-warn-strong">
         <b>Duplicate:</b> {code.trim()} is already one of {productName ?? clash.owner.name}&rsquo;s {what}s. Scan or type a different {adding} to add another one.
       </p>
     );
   }
   return (
-    <div role="alert" className="mt-1 space-y-2 rounded-md bg-[#FDECEA] px-3 py-2 text-sm text-[#8A1F11]">
+    <div role="alert" className="mt-1 space-y-2 rounded-md bg-danger-soft px-3 py-2 text-sm text-danger-ink">
       <p>
         {code.trim()} is already registered to <Link href={`/products/${clash.owner.id}`} className="font-semibold underline">{clash.owner.name}</Link> ({clash.owner.product_ref}) as its {what}. A code can belong to one product only.
       </p>
@@ -118,6 +118,9 @@ export function AddCodeModal({ productId, productName, price, kind: fixedKind, b
       }
       const qty = parseInt(f.quantity, 10);
       if (!qty || qty < 1) return setError('Enter the quantity received for the new batch.');
+      // checked before anything is saved (the API refuses a receipt without a cost; a first count must not be left behind)
+      if (!f.unit_cost.trim()) return setError(COST_REQUIRED);
+      if (!/^\d+(\.\d{1,2})?$/.test(f.unit_cost.trim())) return setError(COST_FORMAT);
       if (f.manufactured_on && f.expires_on && f.expires_on <= f.manufactured_on) return setError('Expiry date must be later than manufacturing date.');
       if (!stockKnown) {
         if (!startAtZero) return setError('Count what is on the shelf first (Record stock), or tick “nothing on hand before this delivery”.');
@@ -147,10 +150,10 @@ export function AddCodeModal({ productId, productName, price, kind: fixedKind, b
         <Modal title={`${name} added`} onClose={() => onSaved(`${name} ${saved.code} added successfully.`)}
           footer={<button onClick={() => onSaved(`${name} ${saved.code} added successfully.`)} className={`flex-1 ${PRIMARY_BTN}`}>Done</button>}>
           <div className="space-y-4 px-6 py-5 text-center" role="status">
-            <p className="flex items-center justify-center gap-2 font-display text-xl font-extrabold text-[#1F7A4D]"><CheckCircle2 size={24} /> {name} Added Successfully!</p>
+            <p className="flex items-center justify-center gap-2 font-display text-xl font-extrabold text-success"><CheckCircle2 size={24} /> {name} Added Successfully!</p>
             <div className="flex justify-center"><CodeImage code={saved} height={64} /></div>
             <p className="text-sm"><b className="tabular-nums">{saved.code}</b> · {saved.symbology_label}{saved.label ? ` · ${saved.label}` : ''}</p>
-            <p className="text-sm text-[#17261F]/65">Saved for <b>{productName}</b>{saved.batch_id ? `, batch ${batchText}` : ' (no batch)'}. Scanning it now opens this {saved.batch_id ? 'batch' : 'product'}.</p>
+            <p className="text-sm text-ink/65">Saved for <b>{productName}</b>{saved.batch_id ? `, batch ${batchText}` : ' (no batch)'}. Scanning it now opens this {saved.batch_id ? 'batch' : 'product'}.</p>
             <div className="flex flex-wrap justify-center gap-2">
               <button onClick={() => setPrint(true)} className={`${SECONDARY_BTN} py-2 text-sm`}><Printer size={16} /> Print</button>
               <DownloadButtons code={saved} />
@@ -173,7 +176,7 @@ export function AddCodeModal({ productId, productName, price, kind: fixedKind, b
               <div className="grid gap-2 sm:grid-cols-2">
                 {(['qr', 'barcode'] as const).map(k => (
                   <label key={k} className={radioCls(kind === k)}><input type="radio" name="kind" className="sr-only" checked={kind === k} onChange={() => { setKind(k); setClash(null); }} />
-                    <span className="font-semibold">{kindLabel(k)}</span><span className="text-xs text-[#17261F]/60">{k === 'qr' ? 'GROZIA QR or one from the pack' : 'EAN-13, EAN-8, UPC-A or Code 128'}</span></label>
+                    <span className="font-semibold">{kindLabel(k)}</span><span className="text-xs text-ink/60">{k === 'qr' ? 'GROZIA QR or one from the pack' : 'EAN-13, EAN-8, UPC-A or Code 128'}</span></label>
                 ))}
               </div>
             </fieldset>
@@ -181,9 +184,9 @@ export function AddCodeModal({ productId, productName, price, kind: fixedKind, b
           <fieldset><legend className="mb-1.5 text-sm font-semibold">The {kindWord(kind)}</legend>
             <div className="grid gap-2 sm:grid-cols-2">
               <label className={radioCls(source === 'generate')}><input type="radio" name="source" className="sr-only" checked={source === 'generate'} onChange={() => setSource('generate')} />
-                <span className="font-semibold">Generate a new one</span><span className="text-xs text-[#17261F]/60">{kind === 'qr' ? 'Unique GROZIA QR code (GRZ-QR-…)' : 'Unique in-store EAN-13 (starts 200)'}</span></label>
+                <span className="font-semibold">Generate a new one</span><span className="text-xs text-ink/60">{kind === 'qr' ? 'Unique GROZIA QR code (GRZ-QR-…)' : 'Unique in-store EAN-13 (starts 200)'}</span></label>
               <label className={radioCls(source === 'enter')}><input type="radio" name="source" className="sr-only" checked={source === 'enter'} onChange={() => setSource('enter')} />
-                <span className="font-semibold">Register an existing one</span><span className="text-xs text-[#17261F]/60">Scan or type the code on the pack</span></label>
+                <span className="font-semibold">Register an existing one</span><span className="text-xs text-ink/60">Scan or type the code on the pack</span></label>
             </div>
           </fieldset>
           {source === 'enter' && (
@@ -194,7 +197,7 @@ export function AddCodeModal({ productId, productName, price, kind: fixedKind, b
                   onBlur={e => runCheck(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); runCheck(code); } }}
                   aria-invalid={!!hint || (!!clash && !clash.free) || undefined}
                   placeholder="Scan with a USB scanner, or type" className={INPUT} />
-                {hint && <p role="alert" className="mt-1 text-xs font-medium text-[#9E2414]">{hint}</p>}
+                {hint && <p role="alert" className="mt-1 text-xs font-medium text-danger-strong">{hint}</p>}
                 <CodeClashNotice clash={clash} code={code} kind={kind} productName={productName} />
               </div>
               <button type="button" onClick={() => setScan(true)} className={`self-end ${SECONDARY_BTN}`}><ScanLine size={17} /> Camera</button>
@@ -210,17 +213,17 @@ export function AddCodeModal({ productId, productName, price, kind: fixedKind, b
             </div>
           )}
           <div className="max-w-sm">
-            <label htmlFor="code-label" className="mb-1 block text-sm font-semibold">Label <span className="font-normal text-[#17261F]/55">(optional)</span></label>
+            <label htmlFor="code-label" className="mb-1 block text-sm font-semibold">Label <span className="font-normal text-ink/55">(optional)</span></label>
             <input id="code-label" value={label} maxLength={80} onChange={e => setLabel(e.target.value)} placeholder="For example: Shelf QR, Pack of 6" className={INPUT} />
           </div>
           {!batch && (
-            <fieldset><legend className="mb-1.5 text-sm font-semibold">Batch <span className="font-normal text-[#17261F]/55">(optional)</span></legend>
+            <fieldset><legend className="mb-1.5 text-sm font-semibold">Batch <span className="font-normal text-ink/55">(optional)</span></legend>
               <div className="grid gap-2 sm:grid-cols-3">
                 {([['none', 'No batch', 'The code identifies the product'], ['existing', 'Existing batch', open.length ? `${open.length} with stock` : 'None with stock'],
                    ['new', 'New batch', 'Receive a delivery with dates']] as const).map(([v, t, h]) => (
                   <label key={v} className={`${radioCls(choice === v)} ${v === 'existing' && !open.length ? 'pointer-events-none opacity-50' : ''}`}>
                     <input type="radio" name="batch-choice" className="sr-only" checked={choice === v} disabled={v === 'existing' && !open.length} onChange={() => setChoice(v)} />
-                    <span className="font-semibold">{t}</span><span className="text-xs text-[#17261F]/60">{h}</span>
+                    <span className="font-semibold">{t}</span><span className="text-xs text-ink/60">{h}</span>
                   </label>
                 ))}
               </div>
@@ -236,12 +239,13 @@ export function AddCodeModal({ productId, productName, price, kind: fixedKind, b
             </div>
           )}
           {choice === 'new' && (
-            <div className="grid gap-3 rounded-lg bg-[#F6F9F4] p-3 sm:grid-cols-3">
+            <div className="grid gap-3 rounded-lg bg-mist p-3 sm:grid-cols-3">
               {([['quantity', 'Quantity received', 'numeric'], ['batch_number', 'Batch number (optional)', undefined],
-                 ['unit_cost', 'Purchase cost per unit ₹', 'decimal'], ['supplier_reference', 'Supplier / invoice ref.', undefined]] as const).map(([k, l, m]) => (
+                 ['unit_cost', 'Purchase cost per unit ₹ (required)', 'decimal'], ['supplier_reference', 'Supplier reference (optional)', undefined]] as const).map(([k, l, m]) => (
                 <div key={k}>
                   <label htmlFor={`b-${k}`} className="mb-1 block text-xs font-semibold">{l}</label>
-                  <input id={`b-${k}`} inputMode={m} value={f[k]} onChange={e => setF({ ...f, [k]: e.target.value })} className={`${INPUT} py-2 text-sm`} />
+                  <input id={`b-${k}`} inputMode={m} value={f[k]} aria-required={k === 'quantity' || k === 'unit_cost' || undefined}
+                    onChange={e => setF({ ...f, [k]: e.target.value })} className={`${INPUT} py-2 text-sm`} />
                 </div>
               ))}
               <div>
@@ -252,16 +256,16 @@ export function AddCodeModal({ productId, productName, price, kind: fixedKind, b
                 <label htmlFor="b-exp" className="mb-1 block text-xs font-semibold">Expires</label>
                 <input id="b-exp" type="date" min={todayIST()} value={f.expires_on} onChange={e => setF({ ...f, expires_on: e.target.value })} className={`${INPUT} py-2 text-sm`} />
               </div>
-              <p className="text-xs text-[#17261F]/60 sm:col-span-3">The units are added to stock now (goods received), as a new batch with this code.</p>
+              <p className="text-xs text-ink/60 sm:col-span-3">The units are added to stock now (goods received), as a new batch with this code.</p>
               {!stockKnown && (
                 <label className="flex items-center gap-2 text-sm sm:col-span-3">
-                  <input type="checkbox" checked={startAtZero} onChange={e => setStartAtZero(e.target.checked)} className="h-4 w-4 accent-[#17261F]" />
+                  <input type="checkbox" checked={startAtZero} onChange={e => setStartAtZero(e.target.checked)} className="h-4 w-4 accent-ink" />
                   Nothing of this product was on hand before this delivery (its stock starts at 0)
                 </label>
               )}
             </div>
           )}
-          {error && <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{error} Nothing was saved; you can correct it and try again.</p>}
+          {error && <p role="alert" className="rounded-xl border border-danger/20 bg-danger-soft px-3.5 py-2.5 text-sm text-danger-ink">{error} Nothing was saved; you can correct it and try again.</p>}
         </div>
       </Modal>
       {scan && <BarcodeScanner onClose={() => setScan(false)} onCode={c => { setCode(c); setScan(false); runCheck(c); }} />}
@@ -327,7 +331,7 @@ export function EditCodeModal({ code, productId, batches, canMove, regenerate = 
       <button onClick={onClose} className={`flex-1 ${SECONDARY_BTN}`}>Cancel</button>
       <button onClick={save} disabled={busy} className={`flex-1 ${PRIMARY_BTN}`}>{busy ? 'Saving…' : replace ? `Replace ${kindWord(code.kind)}` : 'Save changes'}</button></>}>
       <div className="space-y-4 px-6 py-5">
-        <div className="flex items-center gap-4 rounded-lg border border-[#17261F]/12 p-3"><CodeImage code={code} /><p className="text-sm"><b>{code.code}</b><br />{code.symbology_label}{code.is_primary ? ' · primary barcode' : ''}</p></div>
+        <div className="flex items-center gap-4 rounded-lg border border-ink/12 p-3"><CodeImage code={code} /><p className="text-sm"><b>{code.code}</b><br />{code.symbology_label}{code.is_primary ? ' · primary barcode' : ''}</p></div>
         {!replace && (
           <>
             <div className="grid gap-4 sm:grid-cols-2">
@@ -342,14 +346,14 @@ export function EditCodeModal({ code, productId, batches, canMove, regenerate = 
                     <option value="">No batch (identifies the product)</option>
                     {batches.map(b => <option key={b.id} value={b.id}>{b.batch_number} · {b.remaining_quantity} left{b.expires_on ? ` · expires ${shortDate(b.expires_on)}` : ''}</option>)}
                   </select>
-                  {code.is_primary && <p className="mt-1 text-xs text-[#17261F]/55">The primary barcode always identifies the product. Add another code for a batch.</p>}
+                  {code.is_primary && <p className="mt-1 text-xs text-ink/55">The primary barcode always identifies the product. Add another code for a batch.</p>}
                 </div>
               )}
             </div>
             {canMove && (
-              <div className="rounded-lg border border-[#17261F]/12 p-3">
-                <p className="text-sm font-semibold">Move to another product <span className="font-normal text-[#17261F]/55">(Owner)</span></p>
-                <p className="mb-2 text-xs text-[#17261F]/60">For a code registered to the wrong product. Past bills keep their own product and batch.</p>
+              <div className="rounded-lg border border-ink/12 p-3">
+                <p className="text-sm font-semibold">Move to another product <span className="font-normal text-ink/55">(Owner)</span></p>
+                <p className="mb-2 text-xs text-ink/60">For a code registered to the wrong product. Past bills keep their own product and batch.</p>
                 {move ? (
                   <p className="text-sm">Moves to <b>{move.name}</b> ({move.product_ref}) <button onClick={() => setMove(null)} className={`ml-2 text-xs font-semibold underline ${FOCUS}`}>undo</button></p>
                 ) : (
@@ -357,9 +361,9 @@ export function EditCodeModal({ code, productId, batches, canMove, regenerate = 
                     <label htmlFor="e-move" className="sr-only">Search the product</label>
                     <input id="e-move" value={search} onChange={e => setSearch(e.target.value)} placeholder="Search the product by name or ID" className={`${INPUT} py-2 text-sm`} />
                     {search.trim().length >= 2 && (
-                      <ul className="mt-1 max-h-40 overflow-y-auto rounded-md border border-[#17261F]/12 text-sm">
-                        {results.map(p => <li key={p.id}><button onClick={() => { setMove(p); setSearch(''); }} className={`w-full px-3 py-1.5 text-left hover:bg-[#F6F9F4] ${FOCUS}`}>{p.name} <span className="text-[#17261F]/55">{p.product_ref}</span></button></li>)}
-                        {!results.length && <li className="px-3 py-1.5 text-[#17261F]/55">No product matches.</li>}
+                      <ul className="mt-1 max-h-40 overflow-y-auto rounded-md border border-ink/12 text-sm">
+                        {results.map(p => <li key={p.id}><button onClick={() => { setMove(p); setSearch(''); }} className={`w-full px-3 py-1.5 text-left hover:bg-mist ${FOCUS}`}>{p.name} <span className="text-ink/55">{p.product_ref}</span></button></li>)}
+                        {!results.length && <li className="px-3 py-1.5 text-ink/55">No product matches.</li>}
                       </ul>
                     )}
                   </>
@@ -369,17 +373,17 @@ export function EditCodeModal({ code, productId, batches, canMove, regenerate = 
           </>
         )}
         <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={replace} onChange={e => setReplace(e.target.checked)} className="h-4 w-4 accent-[#17261F]" />
+          <input type="checkbox" checked={replace} onChange={e => setReplace(e.target.checked)} className="h-4 w-4 accent-ink" />
           Replace the code value (the current {kindWord(code.kind)} is disabled and kept in the history)
         </label>
         {replace && (
-          <div className="space-y-3 rounded-lg bg-[#FFF6DD] p-3">
-            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={generate} onChange={e => setGenerate(e.target.checked)} className="h-4 w-4 accent-[#17261F]" /> Generate the new value</label>
+          <div className="space-y-3 rounded-lg bg-warn-soft p-3">
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={generate} onChange={e => setGenerate(e.target.checked)} className="h-4 w-4 accent-ink" /> Generate the new value</label>
             {!generate && <input aria-label="New code value" value={newCode} maxLength={200} onChange={e => setNewCode(e.target.value)} placeholder="Scan or type the new code" className={INPUT} />}
             <input aria-label="Reason for replacing" value={reason} maxLength={200} onChange={e => setReason(e.target.value)} placeholder="Reason, for example: label damaged" className={INPUT} />
           </div>
         )}
-        {error && <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>}
+        {error && <p role="alert" className="rounded-xl border border-danger/20 bg-danger-soft px-3.5 py-2.5 text-sm text-danger-ink">{error}</p>}
       </div>
     </Modal>
   );
@@ -411,35 +415,35 @@ export function CodeViewModal({ codeId, onClose, onEdit, onChanged }: {
         {!d || !c ? <Skeleton rows={3} h="h-16" /> : (
           <>
             <div className="flex flex-wrap items-start gap-5">
-              <div className="rounded-lg border border-[#17261F]/12 bg-white p-3"><CodeImage code={c} height={64} /></div>
+              <div className="rounded-lg border border-ink/12 bg-surface p-3"><CodeImage code={c} height={64} /></div>
               <dl className="grid min-w-0 flex-1 grid-cols-2 gap-x-4 gap-y-2 text-sm">
-                <div><dt className="text-[#17261F]/55">Status</dt><dd className={`font-semibold ${c.is_active ? 'text-[#1F7A4D]' : 'text-[#B42318]'}`}>{c.is_active ? 'Active' : 'Inactive'}</dd></div>
-                <div><dt className="text-[#17261F]/55">Format</dt><dd className="font-semibold">{c.symbology_label}{c.is_primary ? ' · primary' : ''}</dd></div>
-                <div><dt className="text-[#17261F]/55">Product</dt><dd className="font-semibold"><Link href={`/products/${d.product.id}`} className="underline-offset-2 hover:underline">{d.product.name}</Link> <span className="font-normal text-[#17261F]/55">{d.product.product_ref}</span></dd></div>
-                <div><dt className="text-[#17261F]/55">Stock</dt><dd className="font-semibold tabular-nums">{d.product.stock_quantity == null ? 'Not counted' : unitQty(d.product.stock_quantity, d.product.unit)} · {inr(d.product.price)}</dd></div>
-                <div><dt className="text-[#17261F]/55">Batch</dt><dd className="font-semibold">{d.batch ? `${d.batch.batch_number} · ${d.batch.remaining_quantity} left` : 'None (identifies the product)'}</dd></div>
-                <div><dt className="text-[#17261F]/55">Expiry</dt><dd className="font-semibold">{d.batch?.expires_on ? `${shortDate(d.batch.expires_on)} · ${d.batch.status_label}` : '—'}</dd></div>
-                {c.label && <div><dt className="text-[#17261F]/55">Label</dt><dd className="font-semibold">{c.label}</dd></div>}
-                {!c.is_active && <div className="col-span-2"><dt className="text-[#17261F]/55">Disabled</dt><dd className="text-[#B42318]">{c.disabled_at ? dateTime(c.disabled_at) : ''}{c.disabled_by ? ` by ${c.disabled_by}` : ''}{c.disable_reason ? `: ${c.disable_reason}` : ''}</dd></div>}
+                <div><dt className="text-ink/55">Status</dt><dd className={`font-semibold ${c.is_active ? 'text-success' : 'text-danger-strong'}`}>{c.is_active ? 'Active' : 'Inactive'}</dd></div>
+                <div><dt className="text-ink/55">Format</dt><dd className="font-semibold">{c.symbology_label}{c.is_primary ? ' · primary' : ''}</dd></div>
+                <div><dt className="text-ink/55">Product</dt><dd className="font-semibold"><Link href={`/products/${d.product.id}`} className="underline-offset-2 hover:underline">{d.product.name}</Link> <span className="font-normal text-ink/55">{d.product.product_ref}</span></dd></div>
+                <div><dt className="text-ink/55">Stock</dt><dd className="font-semibold tabular-nums">{d.product.stock_quantity == null ? 'Not counted' : unitQty(d.product.stock_quantity, d.product.unit)} · {inr(d.product.price)}</dd></div>
+                <div><dt className="text-ink/55">Batch</dt><dd className="font-semibold">{d.batch ? `${d.batch.batch_number} · ${d.batch.remaining_quantity} left` : 'None (identifies the product)'}</dd></div>
+                <div><dt className="text-ink/55">Expiry</dt><dd className="font-semibold">{d.batch?.expires_on ? `${shortDate(d.batch.expires_on)} · ${d.batch.status_label}` : '—'}</dd></div>
+                {c.label && <div><dt className="text-ink/55">Label</dt><dd className="font-semibold">{c.label}</dd></div>}
+                {!c.is_active && <div className="col-span-2"><dt className="text-ink/55">Disabled</dt><dd className="text-danger-strong">{c.disabled_at ? dateTime(c.disabled_at) : ''}{c.disabled_by ? ` by ${c.disabled_by}` : ''}{c.disable_reason ? `: ${c.disable_reason}` : ''}</dd></div>}
               </dl>
             </div>
             <div className="flex flex-wrap gap-2">
               {c.is_active && <button onClick={() => setPrint(true)} className={`${SECONDARY_BTN} py-2 text-sm`}><Printer size={16} /> Print</button>}
               {c.is_active && <DownloadButtons code={c} />}
               {d.can_manage && c.is_active && onEdit && <button onClick={() => onEdit(c)} className={`${SECONDARY_BTN} py-2 text-sm`}><Pencil size={16} /> Edit</button>}
-              {d.can_manage && c.is_active && <button onClick={() => setDisable(true)} className={`${SECONDARY_BTN} py-2 text-sm text-[#B42318]`}><Ban size={16} /> Deactivate</button>}
+              {d.can_manage && c.is_active && <button onClick={() => setDisable(true)} className={`${SECONDARY_BTN} py-2 text-sm text-danger-strong`}><Ban size={16} /> Deactivate</button>}
               {d.can_manage && !c.is_active && <button onClick={activate} disabled={busy} className={`${SECONDARY_BTN} py-2 text-sm`}><Power size={16} /> Activate</button>}
             </div>
             <section>
               <h3 className="mb-2 flex items-center gap-2 font-display font-semibold"><History size={16} /> History</h3>
-              {d.history.length === 0 ? <p className="text-sm text-[#17261F]/55">No history recorded.</p> : (
+              {d.history.length === 0 ? <p className="text-sm text-ink/55">No history recorded.</p> : (
                 <ol className="space-y-2 text-sm">
                   {d.history.map(h => (
-                    <li key={h.id} className="rounded-md bg-[#F6F9F4] px-3 py-2">
-                      <p><b>{actionLabel(h.action.replace('PRODUCT_CODE_', 'CODE_'))}</b> <span className="text-[#17261F]/60">· {h.at ? dateTime(h.at) : ''} · {h.by}</span></p>
-                      {h.old && <p className="text-xs text-[#17261F]/65">Before: {JSON.stringify(h.old)}</p>}
-                      {h.new && <p className="text-xs text-[#17261F]/65">After: {JSON.stringify(h.new)}</p>}
-                      {h.reason && <p className="text-xs text-[#17261F]/65">Reason: {h.reason}</p>}
+                    <li key={h.id} className="rounded-md bg-mist px-3 py-2">
+                      <p><b>{actionLabel(h.action.replace('PRODUCT_CODE_', 'CODE_'))}</b> <span className="text-ink/60">· {h.at ? dateTime(h.at) : ''} · {h.by}</span></p>
+                      {h.old && <p className="text-xs text-ink/65">Before: {JSON.stringify(h.old)}</p>}
+                      {h.new && <p className="text-xs text-ink/65">After: {JSON.stringify(h.new)}</p>}
+                      {h.reason && <p className="text-xs text-ink/65">Reason: {h.reason}</p>}
                     </li>
                   ))}
                 </ol>
@@ -466,12 +470,12 @@ export function DisableCodeModal({ code, onClose, onSaved }: { code: ProductCode
   return (
     <Modal title="Deactivate this code?" onClose={onClose} footer={<>
       <button onClick={onClose} className={`flex-1 ${SECONDARY_BTN}`}>Keep it</button>
-      <button onClick={save} disabled={busy || reason.trim().length < 3} className={`flex flex-1 items-center justify-center rounded-md bg-[#B42318] px-4 py-2.5 font-semibold text-white hover:bg-[#8F1C13] disabled:opacity-50 ${FOCUS}`}>{busy ? 'Deactivating…' : 'Deactivate'}</button></>}>
+      <button onClick={save} disabled={busy || reason.trim().length < 3} className={`flex flex-1 items-center justify-center rounded-md bg-danger-hover px-4 py-2.5 font-semibold text-white hover:bg-danger-hover disabled:opacity-50 ${FOCUS}`}>{busy ? 'Deactivating…' : 'Deactivate'}</button></>}>
       <div className="space-y-3 px-6 py-5 text-sm">
         <p><b>{code.symbology_label} {code.code}</b> will stop identifying this product. It stays in the history and can be activated again.</p>
         <label htmlFor="dis-reason" className="block font-semibold">Reason</label>
         <input id="dis-reason" autoFocus value={reason} maxLength={200} onChange={e => setReason(e.target.value)} placeholder="For example: old pack design" className={INPUT} />
-        {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
+        {error && <p role="alert" className="text-sm text-danger-ink">{error}</p>}
       </div>
     </Modal>
   );

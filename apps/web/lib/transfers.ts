@@ -9,6 +9,9 @@ export type TransferLine = {
   received: number | null; damaged: number | null; missing: number | null; note: string | null;
   batches?: { batch_number: string | null; expires_on: string | null; quantity: number; received: number | null }[];
   available_at_source?: number | null;
+  requested_batch?: { id: number; batch_number: string; expires_on: string | null } | null;
+  /** the ledger entries this transfer wrote: stock on each side before and after */
+  stock_moves?: { location: string; type: string; before: number; after: number; change: number; at: string | null }[];
 };
 
 export type Transfer = {
@@ -33,13 +36,13 @@ export type LocationProduct = {
 };
 
 export const STATUS_STYLE: Record<TransferStatus, string> = {
-  pending_approval: 'bg-[#FFF6DD] text-[#6B4E00]',
-  approved: 'bg-[#E4EEF9] text-[#1c4f8f]',
-  in_transit: 'bg-[#EDE7F6] text-[#4A2C82]',
-  received: 'bg-[#E3F2E8] text-[#1F5A34]',
-  partially_received: 'bg-[#FDECEA] text-[#9E2414]',
-  rejected: 'bg-[#F1F1EF] text-[#17261F]/70',
-  cancelled: 'bg-[#F1F1EF] text-[#17261F]/70',
+  pending_approval: 'bg-warn-soft text-warn-strong',
+  approved: 'bg-info-soft text-info-strong',
+  in_transit: 'bg-info-soft text-info-strong',
+  received: 'bg-success-soft text-success-strong',
+  partially_received: 'bg-danger-soft text-danger-strong',
+  rejected: 'bg-mist text-ink/70',
+  cancelled: 'bg-mist text-ink/70',
 };
 
 /** status filter tabs on the list: "open" = still needs someone (pending approval, to dispatch, in transit) */

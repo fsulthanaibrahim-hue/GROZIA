@@ -73,7 +73,7 @@ export function PaperSelect({ value, onChange }: { value: PaperSize; onChange: (
       <select
         value={value}
         onChange={e => onChange(e.target.value as PaperSize)}
-        className="rounded-md border border-[#17261F]/25 bg-white px-2.5 py-1.5 outline-none focus:ring-2 focus:ring-[#F2B705]"
+        className="rounded-md border border-ink/25 bg-field px-2.5 py-1.5 outline-none focus:ring-2 focus:ring-accent"
       >
         {(Object.keys(PAPER_LABEL) as PaperSize[]).map(p => (
           <option key={p} value={p}>{PAPER_LABEL[p]}</option>
@@ -86,12 +86,12 @@ export function PaperSelect({ value, onChange }: { value: PaperSize; onChange: (
 /* ------------------------------------------------------------------ logo */
 
 export function GroziaLogo({ size = 40, mono = false }: { size?: number; mono?: boolean }) {
-  const fill = mono ? '#000' : '#17261F';
+  const fill = mono ? '#000' : '#111111';
   return (
     <svg width={size} height={size} viewBox="0 0 40 40" role="img" aria-label="GROZIA logo">
       <circle cx="20" cy="20" r="20" fill={fill} />
       <path d="M27.5 13.2A10 10 0 1 0 30 20h-9" fill="none" stroke="#fff" strokeWidth="3.6" strokeLinecap="round" />
-      <path d="M26 6.5c3.6.2 6 2.6 6.2 6.2-3.6-.2-6-2.6-6.2-6.2Z" fill={mono ? '#fff' : '#F2B705'} />
+      <path d="M26 6.5c3.6.2 6 2.6 6.2 6.2-3.6-.2-6-2.6-6.2-6.2Z" fill={mono ? '#fff' : '#8a8a8a'} />
     </svg>
   );
 }
@@ -178,7 +178,7 @@ const Rule = () => <div className="my-[0.45em] border-t border-dashed border-bla
 function ThermalReceipt({ bill, shop, narrow, duplicate }: { bill: Bill; shop: ShopProfile; narrow: boolean; duplicate: boolean }) {
   return (
     <div
-      className="mx-auto bg-white px-[2mm] py-[3mm] leading-[1.3] text-black"
+      className="theme-paper mx-auto bg-surface px-[2mm] py-[3mm] leading-[1.3] text-black"
       style={{ width: narrow ? '48mm' : '72mm', fontSize: narrow ? '10.5px' : '12px', fontFamily: "Arial, 'Helvetica Neue', sans-serif" }}
     >
       <div className="text-center">
@@ -197,6 +197,7 @@ function ThermalReceipt({ bill, shop, narrow, duplicate }: { bill: Bill; shop: S
         <>
           <Row left="Customer" right={bill.customer.name} />
           {bill.customer.phone && <Row left="Phone" right={bill.customer.phone} />}
+          {bill.customer.address_line && <div className="break-words">{bill.customer.address_line}</div>}
         </>
       )}
       <Row left="Cashier" right={bill.cashier.split('@')[0]} />
@@ -250,7 +251,7 @@ function ThermalReceipt({ bill, shop, narrow, duplicate }: { bill: Bill; shop: S
 function A4Invoice({ bill, shop, duplicate }: { bill: Bill; shop: ShopProfile; duplicate: boolean }) {
   const cell = 'border-b border-gray-200 px-2 py-1.5';
   return (
-    <div className="mx-auto w-full max-w-[186mm] bg-white text-[12px] leading-snug text-gray-900" style={{ fontFamily: "Arial, 'Helvetica Neue', sans-serif" }}>
+    <div className="grozia-doc mx-auto w-full max-w-[186mm] bg-surface text-[12px] leading-snug text-ink" style={{ fontFamily: "Arial, 'Helvetica Neue', sans-serif" }}>
       <div className="flex items-start justify-between gap-6">
         <div className="flex gap-3">
           {shop.logo_url
@@ -258,8 +259,8 @@ function A4Invoice({ bill, shop, duplicate }: { bill: Bill; shop: ShopProfile; d
             ? <img src={shop.logo_url} alt={`${shop.name} logo`} width={48} height={48} referrerPolicy="no-referrer" className="h-12 w-12 object-contain" />
             : <GroziaLogo size={48} />}
           <div>
-            <div className="text-[22px] font-bold tracking-wide text-[#17261F]">{shop.name.toUpperCase()}</div>
-            <div className="text-[11px] text-gray-600">
+            <div className="text-[22px] font-bold tracking-wide text-ink">{shop.name.toUpperCase()}</div>
+            <div className="text-[11px] text-ink/65">
               {shop.tagline && <div>{shop.tagline}</div>}
               {shop.address && <div>{shop.address}</div>}
               {shop.phone && <div>Phone: {shop.phone}</div>}
@@ -277,15 +278,17 @@ function A4Invoice({ bill, shop, duplicate }: { bill: Bill; shop: ShopProfile; d
         </div>
       </div>
 
-      <div className="mt-5 rounded border border-gray-300 px-3 py-2">
-        <div className="text-[11px] text-gray-500">Bill to</div>
+      <div className="mt-5 rounded border border-ink/20 px-3 py-2">
+        <div className="text-[11px] text-ink/55">Bill to</div>
         <div className="font-semibold">{bill.customer?.name ?? '—'}</div>
         <div>Phone: {bill.customer?.phone ?? '—'}</div>
+        {bill.customer?.email && <div>Email: {bill.customer.email}</div>}
+        {bill.customer?.address_line && <div>Address: {bill.customer.address_line}</div>}
       </div>
 
       <table className="mt-4 w-full border-collapse">
         <thead>
-          <tr className="border-b-2 border-[#17261F] bg-[#EAEFE7] text-left">
+          <tr className="border-b-2 border-ink bg-mist text-left">
             <th className="px-2 py-1.5">#</th>
             <th className="px-2 py-1.5">Item</th>
             <th className="px-2 py-1.5 text-right">Qty</th>
@@ -314,28 +317,28 @@ function A4Invoice({ bill, shop, duplicate }: { bill: Bill; shop: ShopProfile; d
         <Row left="Subtotal" right={money(bill.subtotal)} />
         {bill.discount_total > 0 && <Row left="Discount" right={`-${money(bill.discount_total)}`} />}
         {bill.tax.rows.length > 0 && <Row left="GST included" right={money(bill.tax.total_tax)} />}
-        <div className="mt-1 border-t-2 border-[#17261F] pt-1 text-[15px]">
+        <div className="mt-1 border-t-2 border-ink pt-1 text-[15px]">
           <Row left="Grand total" right={`₹${money(bill.total)}`} bold />
         </div>
       </div>
 
       {bill.tax.rows.length > 0 && shop.show_tax_breakup !== false && (
         <div className="mt-5 break-inside-avoid">
-          <div className="mb-1 text-[11px] text-gray-600">GST summary (prices are inclusive of GST)</div>
+          <div className="mb-1 text-[11px] text-ink/65">GST summary (prices are inclusive of GST)</div>
           <table className="border-collapse text-[11px]">
             <thead>
               <tr className="bg-gray-100">
                 {['GST rate', 'Taxable value', 'CGST', 'SGST', 'Total GST'].map(h => (
-                  <th key={h} className="border border-gray-300 px-2 py-1 text-right first:text-left">{h}</th>
+                  <th key={h} className="border border-ink/20 px-2 py-1 text-right first:text-left">{h}</th>
                 ))}
               </tr>
             </thead>
             <tbody>
               {bill.tax.rows.map(r => (
                 <tr key={r.rate}>
-                  <td className="border border-gray-300 px-2 py-1">{rate(r.rate)}</td>
+                  <td className="border border-ink/20 px-2 py-1">{rate(r.rate)}</td>
                   {[r.taxable_value, r.cgst, r.sgst, r.tax].map((v, k) => (
-                    <td key={k} className="border border-gray-300 px-2 py-1 text-right tabular-nums">{money(v)}</td>
+                    <td key={k} className="border border-ink/20 px-2 py-1 text-right tabular-nums">{money(v)}</td>
                   ))}
                 </tr>
               ))}
@@ -344,11 +347,11 @@ function A4Invoice({ bill, shop, duplicate }: { bill: Bill; shop: ShopProfile; d
         </div>
       )}
       {bill.tax.items_without_rate > 0 && (
-        <div className="mt-2 text-[11px] text-gray-600">GST rate not set for {bill.tax.items_without_rate} item(s).</div>
+        <div className="mt-2 text-[11px] text-ink/65">GST rate not set for {bill.tax.items_without_rate} item(s).</div>
       )}
 
       <div className="mt-4">{paymentRows(bill).map(([k, v]) => `${k}: ${v}`).join('  |  ')}</div>
-      <div className="mt-6 text-[11px] text-gray-600">
+      <div className="mt-6 text-[11px] text-ink/65">
         {shop.footer && <div>{shop.footer}</div>}
         {shop.terms && <div>Terms: {shop.terms}</div>}
         <div>This is a computer-generated invoice.</div>

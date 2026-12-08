@@ -72,8 +72,8 @@ export function VendorForm({ vendor, onClose, onSaved }: { vendor?: Vendor; onCl
             <input value={f[k] ?? ''} placeholder={ph} aria-invalid={fieldError?.field === k || undefined}
               aria-describedby={fieldError?.field === k ? `vf-${k}-err` : undefined}
               onChange={e => { setF(s => ({ ...s, [k]: e.target.value })); if (fieldError?.field === k) setFieldError(null); }}
-              className={`${INPUT} mt-1 py-2 text-sm ${fieldError?.field === k ? 'border-[#B42318] ring-2 ring-[#B42318]/20' : ''}`} />
-            {fieldError?.field === k && <span id={`vf-${k}-err`} className="mt-1 block text-xs font-medium text-[#B42318]">{fieldError.message}</span>}
+              className={`${INPUT} mt-1 py-2 text-sm ${fieldError?.field === k ? 'border-danger-strong ring-2 ring-danger-strong/20' : ''}`} />
+            {fieldError?.field === k && <span id={`vf-${k}-err`} className="mt-1 block text-xs font-medium text-danger-strong">{fieldError.message}</span>}
           </label>
         ))}
         <label className="text-sm font-semibold sm:col-span-2">Product categories (comma separated)
@@ -87,8 +87,8 @@ export function VendorForm({ vendor, onClose, onSaved }: { vendor?: Vendor; onCl
         <label className="text-sm font-semibold sm:col-span-2 lg:col-span-3">Notes
           <textarea value={notes} maxLength={1000} rows={2} onChange={e => setNotes(e.target.value)} className={`${INPUT} mt-1 text-sm`} />
         </label>
-        <label className="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={active} onChange={e => setActive(e.target.checked)} className="h-4 w-4 accent-[#17261F]" /> Active</label>
-        {error && <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 sm:col-span-2 lg:col-span-3">{error}</p>}
+        <label className="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={active} onChange={e => setActive(e.target.checked)} className="h-4 w-4 accent-ink" /> Active</label>
+        {error && <p role="alert" className="rounded-xl border border-danger/20 bg-danger-soft px-3.5 py-2.5 text-sm text-danger-ink sm:col-span-2 lg:col-span-3">{error}</p>}
       </div>
     </Modal>
   );

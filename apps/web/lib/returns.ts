@@ -49,7 +49,31 @@ export type ReturnRequest = {
   alert: { id: number; priority: Priority; status: string } | null;
   actions?: ReturnAction[];
   can?: { decide: boolean; request_info: boolean; respond: boolean; complete: boolean; cancel: boolean; edit_customer?: boolean };
+  customer_email?: string | null;  // where this return's customer emails go
+  emails?: ReturnEmail[];          // the customer emails about this return (detail view)
+  email_setup?: { configured: boolean; missing: string[]; from: string | null };
 };
+
+/** One customer email about a return. sent = the SMTP server accepted it; skipped = no address (add one, retry). */
+export type ReturnEmail = {
+  id: number;
+  kind: 'submitted' | 'approved' | 'rejected' | 'refund_completed' | 'cancelled';
+  label: string;
+  recipient: string | null;
+  customer_id?: number | null;
+  customer_name?: string | null;
+  recipient_is_shop_account?: boolean;
+  status: 'pending' | 'sending' | 'sent' | 'failed' | 'skipped';
+  status_label: string;
+  attempts: number;
+  retry_count: number;
+  error: string | null;
+  created_at: string;
+  last_attempt_at: string | null;
+  sent_at: string | null;
+  can_retry: boolean;
+};
+
 
 export type AlertRow = {
   id: number;
@@ -58,7 +82,7 @@ export type AlertRow = {
   alert_type: string;
   priority: Priority;
   status: 'pending_action' | 'awaiting_information' | 'resolved';
-  resolution: 'approved' | 'rejected' | 'cancelled' | null;
+  resolution: 'approved' | 'rejected' | 'cancelled' | 'superseded' | 'stock_cleared' | null;
   created_at: string;
   resolved_at: string | null;
   read: boolean;
@@ -68,7 +92,27 @@ export type AlertRow = {
   bill_number: string | null;
   cashier: string | null;
   request_status: ReturnStatus | null;
+  // expiry alerts (raised by the daily Celery Beat scan)
+  alert_level: ExpiryLevel | null;
+  location: 'Store' | 'Godown' | null;
+  details: ExpiryDetails | null;
+  link: string | null;
 };
+
+export type ExpiryLevel = 'expiry_2_days' | 'expiry_1_day' | 'expires_today' | 'expired';
+export type ExpiryDetails = {
+  product_id: number; product_name: string; barcode: string | null; unit: string; category: string;
+  batch_id: number; batch_number: string; location_id: number; location: 'Store' | 'Godown'; quantity: number;
+  manufactured_on: string | null; expires_on: string; days_remaining: number; unit_cost: number | null; selling_price: number | null;
+  stock_value: number | null; cost_missing: boolean; checked_on: string;
+};
+export const EXPIRY_LEVEL: Record<ExpiryLevel, { label: string; cls: string }> = {
+  expiry_2_days: { label: 'Expires in 2 days', cls: 'bg-warn-soft text-warn-strong' },
+  expiry_1_day: { label: 'Expires tomorrow', cls: 'bg-warn-soft text-warn-strong' },
+  expires_today: { label: 'Expires today', cls: 'bg-danger-soft text-danger-strong' },
+  expired: { label: 'Expired', cls: 'bg-danger-hover text-white' },
+};
+export const daysText = (d: number) => (d < 0 ? `expired ${-d} day${d === -1 ? '' : 's'} ago` : d === 0 ? 'expires today' : d === 1 ? '1 day left' : `${d} days left`);
 
 export type AlertRule = {
   id: number;
@@ -88,12 +132,12 @@ export type AlertRule = {
 };
 
 export const RETURN_STATUS: Record<ReturnStatus, { label: string; cls: string }> = {
-  pending_approval: { label: 'Pending', cls: 'bg-[#F2B705]/25 text-[#5C4500]' },
-  awaiting_information: { label: 'Awaiting information', cls: 'bg-[#D9822B]/15 text-[#6B3A0A]' },
-  approved: { label: 'Approved · refund due', cls: 'bg-[#2a78d6]/12 text-[#1c4f8f]' },
-  rejected: { label: 'Rejected', cls: 'bg-[#C8321E]/10 text-[#9E2414]' },
-  completed: { label: 'Completed · refunded', cls: 'bg-[#3E8E5A]/12 text-[#1F5A34]' },
-  cancelled: { label: 'Cancelled', cls: 'bg-[#17261F]/10 text-[#17261F]/75' },
+  pending_approval: { label: 'Pending', cls: 'bg-accent/25 text-warn-strong' },
+  awaiting_information: { label: 'Awaiting information', cls: 'bg-warn/15 text-warn-strong' },
+  approved: { label: 'Approved · refund due', cls: 'bg-info/12 text-info-strong' },
+  rejected: { label: 'Rejected', cls: 'bg-danger/10 text-danger-strong' },
+  completed: { label: 'Completed · refunded', cls: 'bg-success/12 text-success-strong' },
+  cancelled: { label: 'Cancelled', cls: 'bg-ink/10 text-ink/75' },
 };
 
 export const ALERT_STATUS: Record<AlertRow['status'], string> = {
@@ -103,10 +147,10 @@ export const ALERT_STATUS: Record<AlertRow['status'], string> = {
 };
 
 export const PRIORITY: Record<Priority, { label: string; cls: string; rank: number }> = {
-  low: { label: 'Low', cls: 'bg-[#17261F]/8 text-[#17261F]/75', rank: 0 },
-  normal: { label: 'Normal', cls: 'bg-[#2a78d6]/12 text-[#1c4f8f]', rank: 1 },
-  high: { label: 'High', cls: 'bg-[#D9822B]/18 text-[#6B3A0A]', rank: 2 },
-  urgent: { label: 'Urgent', cls: 'bg-[#C8321E]/12 text-[#9E2414]', rank: 3 },
+  low: { label: 'Low', cls: 'bg-ink/8 text-ink/75', rank: 0 },
+  normal: { label: 'Normal', cls: 'bg-info/12 text-info-strong', rank: 1 },
+  high: { label: 'High', cls: 'bg-warn/18 text-warn-strong', rank: 2 },
+  urgent: { label: 'Urgent', cls: 'bg-danger/12 text-danger-strong', rank: 3 },
 };
 
 export const REASONS: Record<string, string> = {

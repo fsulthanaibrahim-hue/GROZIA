@@ -10,9 +10,9 @@ import { send } from '@/lib/accounts';
 import { canPrintBills } from '@/lib/permissions';
 import { useCurrentUser } from '@/lib/user-context';
 
-export const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#17261F]';
+export const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink';
 export const INPUT =
-  'w-full rounded-md border border-[#17261F]/25 bg-white px-3.5 py-2.5 outline-none focus:border-[#17261F] focus:ring-2 focus:ring-[#F2B705]';
+  'w-full rounded-lg border border-ink/18 bg-field px-3.5 py-2.5 shadow-[0_1px_1px_rgba(0,0,0,0.03)] outline-none hover:border-ink/30 focus:border-ink focus:ring-4 focus:ring-ink/15 disabled:cursor-not-allowed disabled:bg-mist disabled:text-ink/50 aria-[invalid=true]:border-danger aria-[invalid=true]:focus:ring-danger/15';
 
 /**
  * Rupee discount box. Never holds a negative or malformed amount: "-", "+" and "e" are blocked as they are typed,
@@ -57,7 +57,7 @@ export function DiscountInput({ value, onChange, onMessage, invalid, className =
         blocked.current = '';
         onMessage('');
       }}
-      className={`rounded-md border bg-white px-2 py-1 text-right tabular-nums text-[#17261F] outline-none focus:ring-2 focus:ring-[#F2B705] ${invalid ? 'border-[#C8321E]' : 'border-[#17261F]/20'} ${className}`}
+      className={`rounded-md border bg-field px-2 py-1 text-right tabular-nums text-ink outline-none focus:ring-2 focus:ring-accent ${invalid ? 'border-danger' : 'border-ink/20'} ${className}`}
     />
   );
 }
@@ -83,32 +83,32 @@ export function Modal({
   const width = size === 'xl' ? 'max-w-4xl' : size === 'lg' ? 'max-w-3xl' : 'max-w-md';
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#17261F]/55 p-4"
+      className="animate-fade fixed inset-0 z-50 flex items-center justify-center bg-ink/55 p-4 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
       aria-label={title}
       onMouseDown={e => dismissible && e.target === e.currentTarget && onClose()}
     >
-      <div className={`flex max-h-[92vh] w-full flex-col overflow-hidden rounded-lg bg-white text-[#17261F] shadow-2xl ${width}`}>
-        <div className="flex items-center justify-between border-b border-[#17261F]/15 px-6 py-4">
-          <h2 className="font-display text-xl font-extrabold">{title}</h2>
+      <div className={`animate-pop flex max-h-[92vh] w-full flex-col overflow-hidden rounded-2xl bg-surface text-ink shadow-[var(--shadow-pop)] ring-1 ring-ink/8 ${width}`}>
+        <div className="flex items-center justify-between gap-4 border-b border-ink/8 px-6 py-4">
+          <h2 className="font-display text-xl font-bold tracking-tight">{title}</h2>
           {dismissible && (
-            <button onClick={onClose} aria-label="Close" className={`rounded p-1 text-[#17261F]/60 hover:bg-[#EAEFE7] hover:text-[#17261F] ${FOCUS}`}>
-              <X size={22} />
+            <button onClick={onClose} aria-label="Close" className={`-mr-1.5 rounded-lg p-1.5 text-ink/50 transition hover:bg-mist hover:text-ink ${FOCUS}`}>
+              <X size={20} />
             </button>
           )}
         </div>
         <div className="overflow-y-auto">{children}</div>
-        {footer && <div className="flex flex-wrap gap-3 border-t border-[#17261F]/15 px-6 py-4">{footer}</div>}
+        {footer && <div className="flex flex-wrap gap-3 border-t border-ink/8 bg-mist/70 px-6 py-4">{footer}</div>}
       </div>
     </div>
   );
 }
 
 export const SECONDARY_BTN =
-  `flex items-center justify-center gap-2 rounded-md border border-[#17261F]/25 px-4 py-2.5 font-semibold hover:bg-[#EAEFE7] disabled:opacity-50 ${FOCUS}`;
+  `flex items-center justify-center gap-2 rounded-lg border border-ink/15 bg-surface px-4 py-2.5 font-semibold text-ink shadow-[0_1px_2px_rgba(0,0,0,0.05)] transition hover:border-ink/30 hover:bg-mist active:translate-y-px disabled:cursor-not-allowed disabled:opacity-50 disabled:active:translate-y-0 ${FOCUS}`;
 export const PRIMARY_BTN =
-  `flex items-center justify-center gap-2 rounded-md bg-[#17261F] px-4 py-2.5 font-semibold text-[#EAEFE7] hover:bg-[#25392F] disabled:opacity-50 ${FOCUS}`;
+  `flex items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 font-semibold text-on-primary shadow-[0_1px_2px_rgba(0,0,0,0.18),inset_0_1px_0_rgba(255,255,255,0.08)] transition hover:bg-primary-hover active:translate-y-px disabled:cursor-not-allowed disabled:opacity-50 disabled:active:translate-y-0 ${FOCUS}`;
 
 /**
  * A saved bill: receipt preview, paper size, Print/Reprint and Download PDF.
@@ -234,32 +234,32 @@ export function BillModal({
       ) : (extraActions ?? (dismissible ? <button onClick={onClose} className={`flex-1 ${SECONDARY_BTN}`}>Close</button> : undefined))}
     >
       {cancelled ? (
-        <div role="status" className="border-b border-[#C8321E]/25 bg-[#FDECEA] px-6 py-3 text-sm text-[#7A1A0E]">
+        <div role="status" className="border-b border-danger/25 bg-danger-soft px-6 py-3 text-sm text-danger-ink">
           <p className="flex items-center gap-2 font-display text-base font-extrabold"><Ban size={18} /> Bill cancelled</p>
           {bill.cancellation && (
             <p className="mt-0.5">{dateTime(bill.cancellation.at)}{bill.cancellation.by ? ` by ${bill.cancellation.by}` : ''}: {bill.cancellation.reason}</p>
           )}
-          <p className="mt-0.5 text-[#7A1A0E]/80">Not counted as a sale. The money was returned and the items were put back in stock.</p>
+          <p className="mt-0.5 text-danger-ink/80">Not counted as a sale. The money was returned and the items were put back in stock.</p>
         </div>
       ) : header}
       {(bill.payment_method === 'split' || bill.discount_approved_by) && !cancelled && (
-        <div className="border-b border-[#17261F]/10 px-6 py-2.5 text-sm">
-          {bill.payment_method === 'split' && <p><span className="text-[#17261F]/60">Paid by</span> <b>{paymentSummary(bill)}</b></p>}
-          {bill.discount_approved_by && <p className="text-[#17261F]/70">Discount approved by {bill.discount_approved_by}</p>}
+        <div className="border-b border-ink/10 px-6 py-2.5 text-sm">
+          {bill.payment_method === 'split' && <p><span className="text-ink/60">Paid by</span> <b>{paymentSummary(bill)}</b></p>}
+          {bill.discount_approved_by && <p className="text-ink/70">Discount approved by {bill.discount_approved_by}</p>}
         </div>
       )}
       {canCancel && !cancelOpen && (
-        <div className="flex justify-end border-b border-[#17261F]/10 px-6 py-2">
+        <div className="flex justify-end border-b border-ink/10 px-6 py-2">
           <button onClick={() => { setCancelOpen(true); setReason(''); }}
-            className={`inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-sm font-semibold text-[#B42318] hover:bg-[#FDECEA] ${FOCUS}`}>
+            className={`inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-sm font-semibold text-danger-strong hover:bg-danger-soft ${FOCUS}`}>
             <Ban size={15} /> Cancel this bill
           </button>
         </div>
       )}
       {cancelOpen && (
-        <div className="border-b border-[#C8321E]/25 bg-[#FFF7F5] px-6 py-4">
+        <div className="border-b border-danger/25 bg-danger-soft px-6 py-4">
           <p className="font-semibold">Cancel bill {bill.bill_number}?</p>
-          <p className="mt-0.5 text-sm text-[#17261F]/70">
+          <p className="mt-0.5 text-sm text-ink/70">
             Give the customer back {inr(bill.total)} ({paymentSummary(bill)}). The items go back in stock and the bill stops counting
             as a sale. This cannot be undone.
           </p>
@@ -269,22 +269,22 @@ export function BillModal({
           <div className="mt-3 flex flex-wrap justify-end gap-2">
             <button onClick={() => setCancelOpen(false)} disabled={cancelBusy} className={SECONDARY_BTN}>Keep the bill</button>
             <button onClick={cancelBill} disabled={cancelBusy || reason.trim().length < 3}
-              className={`flex items-center justify-center gap-2 rounded-md bg-[#B42318] px-4 py-2.5 font-semibold text-white hover:bg-[#8F1C13] disabled:opacity-50 ${FOCUS}`}>
+              className={`flex items-center justify-center gap-2 rounded-md bg-danger-hover px-4 py-2.5 font-semibold text-white hover:bg-danger-hover disabled:opacity-50 ${FOCUS}`}>
               {cancelBusy ? 'Cancelling…' : 'Cancel bill'}
             </button>
           </div>
         </div>
       )}
       {canPrint && (
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#17261F]/10 px-6 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-ink/10 px-6 py-3">
           <PaperSelect value={paper} onChange={setPaper} />
-          {reprint && <span className="rounded bg-[#F2B705]/30 px-2 py-0.5 text-xs font-semibold text-[#5C4500]">Prints as DUPLICATE</span>}
+          {reprint && <span className="rounded bg-accent/30 px-2 py-0.5 text-xs font-semibold text-warn-strong">Prints as DUPLICATE</span>}
         </div>
       )}
-      {error && <p role="alert" className="mx-6 mt-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>}
-      {notice && <p role="status" className="mx-6 mt-3 rounded-md border border-[#1F7A4D]/25 bg-[#E3F2E8] px-3 py-2 text-sm text-[#1F5A34]">{notice}</p>}
-      <div className="bg-[#EAEFE7] p-4 sm:p-6">
-        <div className={`mx-auto overflow-x-auto bg-white shadow-sm ${paper === 'a4' ? 'p-6' : 'w-fit'}`}>
+      {error && <p role="alert" className="mx-6 mt-3 rounded-md border border-danger/20 bg-danger-soft px-3 py-2 text-sm text-danger-ink">{error}</p>}
+      {notice && <p role="status" className="mx-6 mt-3 rounded-md border border-success/25 bg-success-soft px-3 py-2 text-sm text-success-strong">{notice}</p>}
+      <div className="bg-mist p-4 sm:p-6">
+        <div className={`mx-auto overflow-x-auto bg-surface shadow-sm ${paper === 'a4' ? 'p-6' : 'w-fit'}`}>
           <Receipt bill={bill} shop={shop} paper={paper} duplicate={reprint} />
         </div>
       </div>
@@ -306,10 +306,10 @@ export function StatGrid({ customer }: { customer: CustomerSummary }) {
     { label: 'Last visit', value: dateOnly(customer.last_visit) },
   ];
   return (
-    <dl className="grid grid-cols-3 divide-x divide-[#17261F]/15 rounded-lg border border-[#17261F]/15">
+    <dl className="grid grid-cols-3 divide-x divide-ink/15 rounded-lg border border-ink/15">
       {stats.map(s => (
         <div key={s.label} className="px-3 py-2.5">
-          <dt className="text-xs text-[#17261F]/60">{s.label}</dt>
+          <dt className="text-xs text-ink/60">{s.label}</dt>
           <dd className="font-display truncate text-base font-extrabold tabular-nums">{s.value}</dd>
         </div>
       ))}
@@ -320,14 +320,14 @@ export function StatGrid({ customer }: { customer: CustomerSummary }) {
 /** One bill as an expandable row: summary line, then the purchased items. */
 export type PayStatus = 'paid' | 'partial' | 'unpaid';
 const PAY_LOOK: Record<PayStatus, [string, string]> = {
-  paid: ['Paid', 'bg-[#E3F2E8] text-[#1F5A34]'],
-  partial: ['Partial', 'bg-[#FFF4D6] text-[#8A5A00]'],
-  unpaid: ['Unpaid', 'bg-[#FDECEA] text-[#B42318]'],
+  paid: ['Paid', 'bg-success-soft text-success-strong'],
+  partial: ['Partial', 'bg-warn-soft text-warn-strong'],
+  unpaid: ['Unpaid', 'bg-danger-soft text-danger-strong'],
 };
 /** Paid / Partial / Unpaid, from the amount paid against the bill (calculated by the API). */
 export function PaymentStatusBadge({ status }: { status: PayStatus }) {
   const [label, cls] = PAY_LOOK[status];
-  return <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold ${cls}`}>{label}</span>;
+  return <span className={`inline-flex items-center inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset ring-current/15 ${cls}`}>{label}</span>;
 }
 export const payStatus = (total: number, paid: number): PayStatus => (paid >= total ? 'paid' : paid <= 0 ? 'unpaid' : 'partial');
 
@@ -335,39 +335,39 @@ export function BillRow({ bill, onOpen }: { bill: Bill; onOpen: (b: Bill) => voi
   const [open, setOpen] = useState(false);
   const canPrint = canPrintBills(useCurrentUser()?.role);
   return (
-    <li className="border-b border-[#17261F]/10 last:border-b-0">
+    <li className="border-b border-ink/10 last:border-b-0">
       <button
         onClick={() => setOpen(o => !o)}
         aria-expanded={open}
-        className={`flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-[#F6F9F4] ${FOCUS}`}
+        className={`flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-mist ${FOCUS}`}
       >
-        <ChevronDown size={16} className={`shrink-0 text-[#17261F]/45 transition-transform ${open ? '' : '-rotate-90'}`} />
+        <ChevronDown size={16} className={`shrink-0 text-ink/45 transition-transform ${open ? '' : '-rotate-90'}`} />
         <div className="min-w-0 flex-1">
           <p className="font-semibold tabular-nums">{dateTime(bill.created_at)}</p>
-          <p className="text-xs text-[#17261F]/60">
+          <p className="text-xs text-ink/60">
             {bill.bill_number} · {bill.item_count} {bill.item_count === 1 ? 'item' : 'items'} · {paymentSummary(bill)}
           </p>
         </div>
         <span className="flex flex-col items-end gap-0.5">
           <span className="font-display text-base font-extrabold tabular-nums">{inr(bill.total)}</span>
           {bill.payment_status === 'cancelled' ? (
-            <span className="rounded-full bg-[#FDECEA] px-2 py-0.5 text-xs font-semibold text-[#B42318]">Cancelled</span>
+            <span className="rounded-full bg-danger-soft px-2 py-0.5 text-xs font-semibold text-danger-strong">Cancelled</span>
           ) : bill.amount_paid !== undefined && (
             <span className="flex items-center gap-1.5 text-xs">
-              {(bill.balance_due ?? 0) > 0 && <span className="tabular-nums text-[#B42318]">{inr(bill.balance_due!)} due</span>}
+              {(bill.balance_due ?? 0) > 0 && <span className="tabular-nums text-danger-strong">{inr(bill.balance_due!)} due</span>}
               <PaymentStatusBadge status={payStatus(bill.total, bill.amount_paid)} />
             </span>
           )}
         </span>
       </button>
       {open && (
-        <div className="bg-[#F6F9F4] px-4 pb-3 pl-11">
+        <div className="bg-mist px-4 pb-3 pl-11">
           <table className="w-full text-sm">
             <tbody>
               {bill.items.map((i, idx) => (
                 <tr key={idx}>
                   <td className="py-1">{i.name}</td>
-                  <td className="py-1 text-right tabular-nums text-[#17261F]/65">
+                  <td className="py-1 text-right tabular-nums text-ink/65">
                     {i.quantity} × {inr(i.unit_price)}
                   </td>
                   <td className="w-28 py-1 text-right tabular-nums">{inr(i.line_total)}</td>
@@ -376,7 +376,7 @@ export function BillRow({ bill, onOpen }: { bill: Bill; onOpen: (b: Bill) => voi
             </tbody>
           </table>
           {bill.discount_total > 0 && (
-            <p className="mt-1 text-right text-xs text-[#25673D]">Discount −{inr(bill.discount_total)}</p>
+            <p className="mt-1 text-right text-xs text-success-strong">Discount −{inr(bill.discount_total)}</p>
           )}
           <button onClick={() => onOpen(bill)} className={`mt-2 inline-flex items-center gap-1.5 text-sm font-semibold underline-offset-2 hover:underline ${FOCUS}`}>
             {canPrint ? <><ReceiptIcon size={14} /> View / reprint</> : <><Eye size={14} /> View bill</>}

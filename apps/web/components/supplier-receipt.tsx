@@ -46,15 +46,15 @@ export function ReceiptModal({ paymentId, onClose }: { paymentId: number; onClos
         {error && <ErrorBox message={error} />}
         {!r ? <Skeleton rows={3} h="h-6" /> : (
           <dl className="grid grid-cols-[150px_1fr] gap-y-1.5">
-            <dt className="text-[#17261F]/55">Paid to</dt><dd className="font-semibold">{r.vendor}</dd>
-            <dt className="text-[#17261F]/55">Amount</dt><dd className="font-semibold tabular-nums">{inr(r.amount)}{r.voided && <span className="ml-2 text-[#9E2414]">VOIDED: {r.void_reason}</span>}</dd>
-            <dt className="text-[#17261F]/55">Payment date</dt><dd>{r.payment_date}</dd>
-            <dt className="text-[#17261F]/55">Method</dt><dd>{r.method.toUpperCase()}{r.reference ? ` · ref ${r.reference}` : ''}</dd>
-            <dt className="text-[#17261F]/55">Paid from</dt><dd>{r.paid_from}</dd>
-            <dt className="text-[#17261F]/55">Against</dt><dd>{r.allocations.map(a => `${a.invoice_number}: ${inr(a.amount)}`).join(' · ')}</dd>
-            <dt className="text-[#17261F]/55">Payment voucher</dt><dd>{r.voucher_number}</dd>
-            {r.notes && <><dt className="text-[#17261F]/55">Notes</dt><dd>{r.notes}</dd></>}
-            <dt className="text-[#17261F]/55">Recorded by</dt><dd>{r.created_by} · {dateTime(r.created_at)}</dd>
+            <dt className="text-ink/55">Paid to</dt><dd className="font-semibold">{r.vendor}</dd>
+            <dt className="text-ink/55">Amount</dt><dd className="font-semibold tabular-nums">{inr(r.amount)}{r.voided && <span className="ml-2 text-danger-strong">VOIDED: {r.void_reason}</span>}</dd>
+            <dt className="text-ink/55">Payment date</dt><dd>{r.payment_date}</dd>
+            <dt className="text-ink/55">Method</dt><dd>{r.method.toUpperCase()}{r.reference ? ` · ref ${r.reference}` : ''}</dd>
+            <dt className="text-ink/55">Paid from</dt><dd>{r.paid_from}</dd>
+            <dt className="text-ink/55">Against</dt><dd>{r.allocations.map(a => `${a.invoice_number}: ${inr(a.amount)}`).join(' · ')}</dd>
+            <dt className="text-ink/55">Payment voucher</dt><dd>{r.voucher_number}</dd>
+            {r.notes && <><dt className="text-ink/55">Notes</dt><dd>{r.notes}</dd></>}
+            <dt className="text-ink/55">Recorded by</dt><dd>{r.created_by} · {dateTime(r.created_at)}</dd>
           </dl>
         )}
       </div>
