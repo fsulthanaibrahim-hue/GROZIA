@@ -2,8 +2,11 @@
 
 Rules
   * One open shift per person (partial unique index uq_cashier_shifts_open_user, so two tabs cannot both open one).
-  * A Cashier can only bill, hold bills and pay out refunds during an open shift (require_shift). Other roles may bill
-    without one, as before; if they have an open shift their bills are linked to it.
+  * Selling (checkout, holding a bill, completing a held bill) needs the seller's OWN open shift, for every role that
+    sells: Owner, Store Manager and Cashier (require_sale_shift; owner decision D1, 2026-12-08). Every bill is linked
+    to that shift. An Accountant never sells and cannot open a shift (403).
+  * Paying out a refund keeps the earlier rule: a Cashier needs an open shift, other roles may pay out without one
+    (require_shift); D1 deliberately did not change refunds.
   * The shift's figures are computed from the records, never typed in:
         cash sales     cash part of the shift's paid bills (bill_payments, what was kept: not the cash handed over)
         UPI / card     the shift's UPI / card parts (recorded separately, never counted as cash in the drawer)
@@ -38,11 +41,37 @@ def open_shift(db: Session, uid: int, lock: bool = False) -> models.CashierShift
     return (q.with_for_update() if lock else q).first()
 
 
+SELLING_ROLES = ("Owner", "Store Manager", "Cashier")
+NO_SHIFT = "Start your shift first: open My Shift and clock in with the opening cash."
+NOT_A_SELLER = "Your role cannot complete sales: only the Owner, Store Manager and Cashier sell at the till."
+
+
+def can_sell(user: dict) -> bool:
+    return user.get("role") in SELLING_ROLES
+
+
+def require_seller(user: dict) -> None:
+    """403 for a role that never sells (an Accountant), even if the Billing page was ticked for the account."""
+    if not can_sell(user):
+        raise HTTPException(status_code=403, detail=NOT_A_SELLER)
+
+
+def require_sale_shift(db: Session, user: dict, uid: int) -> models.CashierShift:
+    """The seller's own open shift, which every sale and held bill is linked to (D1). 403 for a role that never sells,
+    409 when the seller has not clocked in. Only the user's own shift counts: another person's open shift does not."""
+    require_seller(user)
+    shift = open_shift(db, uid)
+    if shift is None:
+        raise HTTPException(status_code=409, detail=NO_SHIFT)
+    return shift
+
+
 def require_shift(db: Session, user: dict, uid: int) -> models.CashierShift | None:
-    """The open shift to link a bill to. Cashiers must have one (409 otherwise); other roles may bill without one."""
+    """Refund pay-outs only (unchanged by D1): Cashiers must have an open shift (409 otherwise); other roles may pay out
+    without one, and if they have an open shift the refund is linked to it."""
     shift = open_shift(db, uid)
     if shift is None and user.get("role") == "Cashier":
-        raise HTTPException(status_code=409, detail="Start your shift first: open My Shift and clock in with the opening cash.")
+        raise HTTPException(status_code=409, detail=NO_SHIFT)
     return shift
 
 

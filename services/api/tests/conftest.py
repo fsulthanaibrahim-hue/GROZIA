@@ -107,6 +107,14 @@ def db():
     session.close()
 
 
+def clock_in(client, opening_cash=0) -> dict:
+    """Open this user's own shift (D1: Owner, Store Manager and Cashier sell only during their own open shift).
+    Called explicitly by every test that sells as the Owner or Store Manager, so a missing shift is never hidden."""
+    r = client.post("/api/shifts/open", json={"opening_cash": opening_cash})
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
 @pytest.fixture
 def make_user(db):
     def _make(email: str, role: str, pages: list[str]):

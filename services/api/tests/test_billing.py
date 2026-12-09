@@ -3,6 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 
 from app import models
+from tests.conftest import clock_in
 
 
 @pytest.fixture
@@ -150,6 +151,7 @@ def test_valid_discounts_still_calculate_correctly(login, products):
     # a discount equal to the whole amount is allowed (free item), more than it is not. A cashier needs an
     # Owner / Store Manager approval above their limit (tests/test_cashier_module.py), so the Owner bills these.
     owner = login("owner")
+    clock_in(owner)                                     # D1: the Owner sells only during its own open shift
     assert checkout(owner, "9876543210", "Priya", [{"product_id": products["Bread"], "quantity": 1, "discount": 45}]).status_code == 200
     assert checkout(owner, "9876543210", "Priya", [{"product_id": products["Bread"], "quantity": 1, "discount": "45.01"}]).status_code == 422
 

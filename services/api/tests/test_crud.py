@@ -2,6 +2,7 @@
 from datetime import datetime, timedelta, timezone
 
 from app import models
+from tests.conftest import clock_in
 
 PRODUCT = {"name": "Milk 1L", "category": "Dairy", "price": 62.5, "gst_rate": 5}
 
@@ -34,6 +35,7 @@ def test_edit_product_validation(login):
 
 def test_deactivate_hides_product_from_listing_and_billing(login):
     owner = login("owner")
+    clock_in(owner)  # D1: the Owner sells only during its own open shift
     pid = make_product(owner)
     assert owner.delete(f"/api/products/{pid}").status_code == 200
     assert owner.get("/api/products").json() == []
@@ -50,6 +52,7 @@ def test_deactivate_hides_product_from_listing_and_billing(login):
 
 def test_deactivated_product_keeps_bill_history(login):
     owner = login("owner")
+    clock_in(owner)  # D1: the Owner sells only during its own open shift
     pid = make_product(owner)
     bill = owner.post("/api/billing/checkout", json={"customer_phone": "9876543210", "customer_name": "A",
                                                      "items": [{"product_id": pid, "quantity": 1}]}).json()["bill"]
@@ -96,6 +99,7 @@ def test_customer_phone_must_stay_unique(login):
 
 def test_customer_with_bills_cannot_be_deleted(login, db):
     owner = login("owner")
+    clock_in(owner)  # D1: the Owner sells only during its own open shift
     pid = make_product(owner)
     bill = owner.post("/api/billing/checkout", json={"customer_phone": "9876543210", "customer_name": "Priya",
                                                      "items": [{"product_id": pid, "quantity": 1}]}).json()
@@ -176,6 +180,7 @@ def test_only_owner_manages_access(login):
 
 def test_dashboard_sales_windows(login, db):
     owner = login("owner")
+    clock_in(owner)  # D1: the Owner sells only during its own open shift
     pid = make_product(owner, price=100)
     for _ in range(2):
         owner.post("/api/billing/checkout", json={"customer_phone": "9876543210", "customer_name": "A",

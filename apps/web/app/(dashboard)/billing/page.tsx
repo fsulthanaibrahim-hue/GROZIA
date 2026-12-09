@@ -33,7 +33,7 @@ type LineBatch = { id: number; batch_number: string; expires_on: string | null; 
 type CartLine = { product: Product; quantity: number; discount: string; batch?: LineBatch | null };
 const keyOf = (l: { product: Product; batch?: LineBatch | null }) => `${l.product.id}:${l.batch?.id ?? 0}`;
 /** GET /api/billing/settings: this till's discount limit (null = no limit) and whether a shift is needed. */
-type TillSettings = { discount_limit_percent: number | null; shift_required: boolean; shift: { id: number; opened_at: string } | null;
+type TillSettings = { discount_limit_percent: number | null; shift_required: boolean; can_sell?: boolean; shift: { id: number; opened_at: string } | null;
                      payments?: Record<'cash' | 'upi' | 'card' | 'split', boolean> }; // Settings > Payments
 type HeldBill = {
   id: number; held_by: string; created_at: string; customer_phone: string | null; customer_name: string | null; note: string | null;
@@ -127,7 +127,8 @@ export default function BillingPage() {
     window.addEventListener('focus', loadTill); // a shift opened in My Shift (another tab) is picked up here
     return () => window.removeEventListener('focus', loadTill);
   }, [loadTill]);
-  const shiftMissing = !!till?.shift_required && !till.shift;
+  const cannotSell = till?.can_sell === false;                       // an Accountant never sells (D1)
+  const shiftMissing = !cannotSell && !!till?.shift_required && !till.shift;   // every seller clocks in first (D1)
   const [approver, setApprover] = useState({ email: '', password: '' });
 
   // --- Split payment ---
@@ -400,12 +401,14 @@ export default function BillingPage() {
   const approvalNeeded = q ? q.discount_approval_needed : needsApproval;   // the server decides; the local figure only until it answers
 
   const canSubmit =
-    cart.length > 0 && !!normalized && name.trim().length > 0 && !totals.invalid && lookup.state !== 'loading' && !submitting && !shiftMissing;
+    cart.length > 0 && !!normalized && name.trim().length > 0 && !totals.invalid && lookup.state !== 'loading' && !submitting && !shiftMissing && !cannotSell;
 
   const billMsg = discountMsg.bill
     || (totals.billDiscount > totals.maxBillDiscount ? `Bill discount is more than the ${inr(totals.maxBillDiscount)} left to pay` : '');
 
-  const blocker = shiftMissing
+  const blocker = cannotSell
+    ? 'Your role cannot complete sales'
+    : shiftMissing
     ? 'Clock in from My Shift before billing'
     : cart.length === 0
     ? 'Add products to the bill'
@@ -487,6 +490,7 @@ export default function BillingPage() {
       if (!res.ok) {
         const msg = await errorMessage(res, 'Could not complete the bill. Try again.');
         setError(msg);
+        if (res.status === 409 && msg.startsWith('Start your shift first')) loadTill();   // shift closed elsewhere: show the banner
         if (res.status === 409 && msg.includes('Select the customer again')) { setLookupResult(null); setLookupNonce(n => n + 1); }
         return;
       }
@@ -530,7 +534,7 @@ export default function BillingPage() {
   }, []);
 
   const holdBill = async () => {
-    if (cart.length === 0 || shiftMissing) return;
+    if (cart.length === 0 || shiftMissing || cannotSell) return;
     setHeldBusy(true);
     setError('');
     const r = await send<HeldBill>('/api/billing/held', 'POST', {
@@ -539,7 +543,7 @@ export default function BillingPage() {
       bill_discount: toAmount(billDiscount),
     });
     setHeldBusy(false);
-    if (!r.ok) { setError(r.error); return; }
+    if (!r.ok) { setError(r.error); if (r.error.startsWith('Start your shift first')) loadTill(); return; }
     newBill();
     loadHeld();
     setNotice(`Bill held${name.trim() ? ` for ${name.trim()}` : ''}. Resume it from Held bills.`);
@@ -613,6 +617,12 @@ export default function BillingPage() {
           </nav>
         </header>
 
+        {cannotSell && (
+          <div role="alert" className="mb-4 flex flex-wrap items-center gap-3 rounded-xl bg-warn-soft px-4 py-3 ring-1 ring-accent/40">
+            <Clock size={20} className="shrink-0 text-warn-strong" aria-hidden="true" />
+            <p className="min-w-0 flex-1 text-sm"><b>Your role cannot complete sales.</b> Only the Owner, Store Manager and Cashier sell at the till. You can still search products.</p>
+          </div>
+        )}
         {shiftMissing && (
           <div role="alert" className="mb-4 flex flex-wrap items-center gap-3 rounded-xl bg-warn-soft px-4 py-3 ring-1 ring-accent/40">
             <Clock size={20} className="shrink-0 text-warn-strong" aria-hidden="true" />
@@ -1035,7 +1045,7 @@ export default function BillingPage() {
                 <CheckCircle2 size={18} /> {submitting ? 'Saving bill…' : `Complete bill · ${inr(grand)}`}
               </button>
               {cart.length > 0 && (
-                <button onClick={holdBill} disabled={heldBusy || shiftMissing || submitting} className={`mt-2 w-full ${SECONDARY_BTN} py-2`}>
+                <button onClick={holdBill} disabled={heldBusy || shiftMissing || cannotSell || submitting} className={`mt-2 w-full ${SECONDARY_BTN} py-2`}>
                   <PauseCircle size={16} /> {heldBusy ? 'Holding…' : 'Hold bill'}
                 </button>
               )}

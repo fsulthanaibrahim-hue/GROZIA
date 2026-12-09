@@ -10,7 +10,7 @@ import pytest
 
 from app import models
 from app.services import finance
-from tests.conftest import PASSWORD
+from tests.conftest import PASSWORD, clock_in
 
 PHONE = "9876500001"
 
@@ -66,9 +66,12 @@ def test_cashier_must_clock_in_before_billing_and_only_one_shift_is_open(shop, l
     r = checkout(c, [line(shop["milk"])], amount_tendered=100)
     assert r.status_code == 200, r.text
     assert db.get(models.Bill, r.json()["bill"]["id"]).shift_id == shift["id"]
-    # Owners may still bill without a shift (existing rule), and their bill is not linked to one
+    # D1 (2026-12-08): the Owner also bills only during their own open shift; the cashier's open shift does not count
     r = checkout(shop["owner"], [line(shop["milk"])], amount_tendered=60)
-    assert r.status_code == 200 and db.get(models.Bill, r.json()["bill"]["id"]).shift_id is None
+    assert r.status_code == 409 and "shift" in r.json()["detail"].lower()
+    owner_shift = clock_in(shop["owner"])
+    r = checkout(shop["owner"], [line(shop["milk"])], amount_tendered=60)
+    assert r.status_code == 200 and db.get(models.Bill, r.json()["bill"]["id"]).shift_id == owner_shift["id"]
 
 
 def test_shift_figures_expected_cash_and_clock_out(shop, login, db):
@@ -214,6 +217,7 @@ def test_discount_above_the_cashier_limit_needs_an_owner_or_manager(shop, login,
     assert db.query(models.AuditLog).filter_by(action="DISCOUNT_APPROVED", user_email="manager@test.local").count() == 1
     # the Owner and Store Manager have no limit
     assert shop["owner"].get("/api/billing/settings").json()["discount_limit_percent"] is None
+    clock_in(shop["owner"])                                                                          # D1: the Owner sells in a shift
     assert checkout(shop["owner"], items, bill_discount=60, amount_tendered=60).status_code == 200
 
 

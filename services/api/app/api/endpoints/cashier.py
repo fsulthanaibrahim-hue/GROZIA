@@ -77,7 +77,7 @@ def my_day(db: Session = Depends(get_db), user: dict = Depends(require_page("bil
             "cancelled_today": mine.filter(R.status == "cancelled", R.cancelled_at >= lo, R.cancelled_at < hi).count(),
         },
         "shift": shifts.serialize(db, shift) if shift else None,
-        "shift_required": user.get("role") == "Cashier",
+        "shift_required": shifts.can_sell(user),   # D1: every role that sells needs its own open shift
         "recent_bills": [{"id": b.id, "bill_number": bill_number(b.id), "created_at": b.created_at.isoformat(), "total": float(b.total),
                           "payment_method": b.payment_method, "payment_status": b.payment_status,
                           "customer": b.customer.name if b.customer else None} for b in recent_bills],

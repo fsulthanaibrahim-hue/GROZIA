@@ -27,6 +27,7 @@ export type HeldInShift = { id: number; reference: string; created_at: string; c
 
 export type CurrentShift = {
   shift: Shift | null; recent_bills: ShiftBill[]; held: HeldInShift[]; last_closed: Shift | null; held_bills: number; required: boolean;
+  can_sell?: boolean;   // false for an Accountant: never sells, cannot open a shift (D1)
 };
 
 export type ShiftDetail = Shift & { bills: ShiftBill[]; held: HeldInShift[] };

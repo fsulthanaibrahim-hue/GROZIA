@@ -34,11 +34,12 @@ def current_shift(db: Session = Depends(get_db), user: dict = Depends(require_pa
     held = db.query(models.HeldBill.id).filter(models.HeldBill.held_by == uid, models.HeldBill.status == "held").count()
     return {"shift": shifts.serialize(db, s) if s else None, "recent_bills": shifts.recent_bills(db, s) if s else [],
             "held": shifts.held_bills(db, s) if s else [], "last_closed": last, "held_bills": held,
-            "required": user.get("role") == "Cashier"}
+            "required": shifts.can_sell(user), "can_sell": shifts.can_sell(user)}   # D1: every seller clocks in
 
 
 @router.post("/open", status_code=201)
 def open_shift(body: ShiftOpenIn, db: Session = Depends(get_db), user: dict = Depends(require_page("billing"))):
+    shifts.require_seller(user)  # D1: a role that never sells (an Accountant) cannot open a shift (403)
     uid = current_user_id(db, user)
     if shifts.open_shift(db, uid):
         raise HTTPException(status_code=409, detail="Your shift is already open. Close it before starting a new one.")

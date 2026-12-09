@@ -96,6 +96,8 @@ export default function ShiftPage() {
           : !data ? <Skeleton rows={2} h="h-32" />
           : data.shift ? <OpenShift key={data.shift.id} data={data} readAt={readAt} onChanged={reload} onOpenBill={openBill}
               onClosed={() => reloadHistoryRef.current()} />
+          : data.can_sell === false
+            ? <p role="note" className="rounded-xl bg-mist px-4 py-3 text-sm text-ink/70">Your role does not sell at the till, so it has no shift to open.</p>
           : <ClockIn last={data.last_closed} required={data.required} onOpened={reload} />)}
 
         <section aria-labelledby="past-h" className={canTill ? 'mt-8' : ''}>
@@ -193,7 +195,7 @@ function ClockIn({ last, required, onOpened }: { last: Shift | null; required: b
       <Card title="Start your shift">
         {required && (
           <p className="mb-4 rounded-lg bg-warn-soft px-3 py-2 text-sm text-warn-strong ring-1 ring-accent/40">
-            Billing, held bills and refunds open once you clock in.
+            Billing and held bills open once you clock in (for cashiers, refunds too).
           </p>
         )}
         <form onSubmit={submit} noValidate className="space-y-4">

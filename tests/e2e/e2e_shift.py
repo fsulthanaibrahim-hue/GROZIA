@@ -7,6 +7,8 @@ from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
 
+from grozia_e2e import bill_panel, complete_button, search_box
+
 BASE = "http://localhost:3001"
 HERE = Path(__file__).parent
 OUT = HERE / "shots_shift"
@@ -90,6 +92,7 @@ with sync_playwright() as pw:
         bills.filter(has_text=bill["bill_number"]).click()
         expect(c.get_by_role("dialog")).to_contain_text(bill["bill_number"])
         c.keyboard.press("Escape")
+        expect(c.get_by_role("dialog")).to_have_count(0)                    # the bill dialog has really closed (it covers the page)
         c.get_by_role("button", name="Close shift").click()
         c.fill("#counted", "890")
         expect(c.get_by_test_id("cash-difference").last).to_have_text("+₹780.00")
@@ -182,6 +185,68 @@ with sync_playwright() as pw:
             p.get_by_role("button", name="All cashiers").click()
             expect(p.locator("table tbody tr")).to_have_count(3)
     check("owner and manager see every cashier's shifts", owner_manager)
+
+    def d1_owner_and_manager_clock_in_before_selling():
+        """D1 (2026-12-08): the Owner and Store Manager sell only during their OWN open shift (the cashier's shift does
+        not count); a refused sale writes nothing; after clocking in the bill is linked to their shift."""
+        sale = {"customer_phone": "9876500002", "customer_name": "Ravi", "payment_method": "cash", "amount_tendered": 10,
+                "items": [{"product_id": ids["Pen"], "quantity": 1}]}
+        for role, label in (("owner", "Owner"), ("manager", "Store Manager")):
+            p = o if role == "owner" else login("manager")
+            before = psql("select (select count(*) from bills), (select count(*) from bill_payments), (select count(*) from held_bills), "
+                          f"(select stock_quantity from products where id={ids['Pen']})")
+            p.goto(f"{BASE}/billing")
+            banner = p.get_by_role("alert").filter(has_text="Your shift has not started.")
+            expect(banner).to_be_visible(timeout=60000)
+            search_box(p).fill("Pen")
+            search_box(p).press("Enter")
+            expect(bill_panel(p)).to_contain_text("Pen", timeout=30000)
+            expect(complete_button(p)).to_be_disabled()
+            expect(bill_panel(p).get_by_role("button", name="Hold bill")).to_be_disabled()
+            expect(bill_panel(p).get_by_text("Clock in from My Shift before billing")).to_be_visible()
+            r = p.request.post(f"{BASE}/api/billing/checkout", data={**sale, "client_txn_id": str(uuid.uuid4())})
+            assert r.status == 409 and r.json()["detail"].startswith("Start your shift first"), (role, r.status, r.text())
+            r = p.request.post(f"{BASE}/api/billing/held", data={"items": sale["items"]})
+            assert r.status == 409, (role, r.status, r.text())
+            after = psql("select (select count(*) from bills), (select count(*) from bill_payments), (select count(*) from held_bills), "
+                         f"(select stock_quantity from products where id={ids['Pen']})")
+            assert after == before, (role, before, after)                      # nothing written, stock unchanged
+            banner.get_by_role("link", name="Open My Shift").click()
+            p.wait_for_url(re.compile("/shift"))
+            p.fill("#opening", "0")
+            p.get_by_role("button", name="Clock in").click()
+            expect(p.get_by_text("Shift active")).to_be_visible(timeout=30000)
+            sid = psql(f"select s.id from cashier_shifts s join users u on u.id=s.user_id where u.email='{role}@e2e.local' and s.status='open'")
+            assert psql(f"select role from users where email='{role}@e2e.local'") == label and sid
+            p.goto(f"{BASE}/billing")
+            expect(search_box(p)).to_be_visible(timeout=60000)
+            expect(p.get_by_role("alert").filter(has_text="Your shift has not started.")).to_have_count(0)
+            r = p.request.post(f"{BASE}/api/billing/checkout", data={**sale, "client_txn_id": str(uuid.uuid4())})
+            assert r.ok, (role, r.text())
+            assert psql(f"select shift_id from bills where id={r.json()['bill']['id']}") == sid, role   # linked to their own shift
+        p.screenshot(path=str(OUT / "d1_manager_after_clock_in.png"), full_page=True)
+    check("D1: owner and manager are blocked until they clock in (nothing written), then sell on their own shift",
+          d1_owner_and_manager_clock_in_before_selling)
+
+    def d1_accountant_with_billing_page_cannot_sell():
+        # TEST DB only: give the accountant the Billing page, as an Owner could; the role still never sells (D1)
+        psql("insert into user_pages (user_id, page) select id, 'billing' from users where email='accountant@e2e.local' "
+             "and not exists (select 1 from user_pages up where up.user_id=users.id and up.page='billing')")
+        a = login("accountant")
+        a.goto(f"{BASE}/billing")
+        expect(a.get_by_role("alert").filter(has_text="Your role cannot complete sales.")).to_be_visible(timeout=60000)
+        expect(a.get_by_role("alert").filter(has_text="Your shift has not started.")).to_have_count(0)
+        r = a.request.post(f"{BASE}/api/billing/checkout", data={"customer_phone": "9876500003", "customer_name": "Meena",
+                           "payment_method": "cash", "amount_tendered": 10, "client_txn_id": str(uuid.uuid4()),
+                           "items": [{"product_id": ids["Pen"], "quantity": 1}]})
+        assert r.status == 403 and "cannot complete sales" in r.json()["detail"], (r.status, r.text())
+        assert a.request.post(f"{BASE}/api/shifts/open", data={"opening_cash": 0}).status == 403
+        a.goto(f"{BASE}/shift")
+        expect(a.get_by_text("Your role does not sell at the till, so it has no shift to open.")).to_be_visible(timeout=60000)
+        expect(a.get_by_role("button", name="Clock in")).to_have_count(0)
+        assert psql("select count(*) from cashier_shifts s join users u on u.id=s.user_id where u.email='accountant@e2e.local'") == "0"
+    check("D1: an accountant given the Billing page still cannot sell or open a shift (UI notice, API 403)",
+          d1_accountant_with_billing_page_cannot_sell)
 
     def phone():
         m = login("cashier", width=390)

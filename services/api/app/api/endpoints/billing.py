@@ -40,7 +40,7 @@ from app.services.billing import (
 from app.services.customers import search_filter
 from app.services.notifications import notify, staff_with
 from app.services.returns import is_approver
-from app.services.shifts import open_shift, require_shift
+from app.services.shifts import can_sell, open_shift, require_sale_shift, require_seller
 from app.services.receipt_pdf import render_bill_pdf
 from app.utils.pagination import PageParams, envelope, page_params, paginate
 
@@ -63,7 +63,8 @@ def billing_settings(db: Session = Depends(get_db), user: dict = Depends(require
     limited = user.get("role") not in ("Owner", "Store Manager")
     return {"discount_limit_percent": float(discount_limit_percent()) if limited else None,
             "payments": settings.payment_methods(db),  # Settings > Payments: what the till offers
-            "shift_required": user.get("role") == "Cashier",
+            "shift_required": can_sell(user),   # D1: every role that sells needs its own open shift
+            "can_sell": can_sell(user),         # an Accountant never sells, even with the Billing page ticked
             "shift": {"id": shift.id, "opened_at": shift.opened_at.isoformat()} if shift else None}
 
 
@@ -210,7 +211,9 @@ def checkout(
     db: Session = Depends(get_db),
     user: dict = Depends(require_page("billing")),
 ):
-    # Idempotency: a retried or double-clicked payment returns the bill already saved.
+    require_seller(user)  # 403 for a role that never sells (D1)
+    # Idempotency: a retried or double-clicked payment returns the bill already saved (even if the shift has closed
+    # since: nothing new is sold, so the shift rule below is not needed for it).
     if body.client_txn_id is not None:
         existing = bills_query(db).filter(models.Bill.client_txn_id == body.client_txn_id).first()
         if existing:
@@ -221,7 +224,7 @@ def checkout(
     if not name:
         raise HTTPException(status_code=422, detail="Customer name is required")
     uid = stock.user_id(db, user["sub"])
-    shift = require_shift(db, user, uid)  # cashiers bill only during their shift
+    shift = require_sale_shift(db, user, uid)  # D1: the seller's own open shift, checked before anything is written
 
     # Price every line from the database.
     ids = {i.product_id for i in body.items}
@@ -601,7 +604,7 @@ def _held_view(db: Session, h: models.HeldBill) -> dict:
 @router.post("/api/billing/held", status_code=201)
 def hold_bill(body: HeldBillIn, db: Session = Depends(get_db), user: dict = Depends(require_page("billing"))):
     uid = stock.user_id(db, user["sub"])
-    shift = require_shift(db, user, uid)
+    shift = require_sale_shift(db, user, uid)  # D1: holding a bill also needs the seller's own open shift
     ids = {i.product_id for i in body.items}
     found = {pid for (pid,) in db.query(models.Product.id).filter(models.Product.id.in_(ids), models.Product.is_active.is_(True)).all()}
     if ids - found:
